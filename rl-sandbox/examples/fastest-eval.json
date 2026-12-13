@@ -1,0 +1,168 @@
+{
+  "policy": "fastest",
+  "stage": "full",
+  "mean_score": 137,
+  "first_delivery_rate": 1,
+  "danger_terminations": 0,
+  "results": [
+    {
+      "seed": 60001,
+      "first_complete": true,
+      "reward": 151.257,
+      "options": {
+        "fastest": 16,
+        "highest_value": 0,
+        "core_first": 0,
+        "casualty_first": 0,
+        "green_first": 0
+      },
+      "score": 140,
+      "other_score": 0,
+      "steps": 574,
+      "team": "red",
+      "delivered": {
+        "ordinary": 8,
+        "core": 4,
+        "casualty": 4,
+        "danger": 0
+      },
+      "counts": {
+        "blocked": 0,
+        "wrong_slot": 0,
+        "separation": 0
+      },
+      "reason": "all_rescued",
+      "events": [
+        "delivered_core",
+        "all_rescued"
+      ]
+    },
+    {
+      "seed": 60002,
+      "first_complete": true,
+      "reward": 149.579,
+      "options": {
+        "fastest": 16,
+        "highest_value": 0,
+        "core_first": 0,
+        "casualty_first": 0,
+        "green_first": 0
+      },
+      "score": 140,
+      "other_score": 0,
+      "steps": 503,
+      "team": "blue",
+      "delivered": {
+        "ordinary": 8,
+        "core": 4,
+        "casualty": 4,
+        "danger": 0
+      },
+      "counts": {
+        "blocked": 0,
+        "wrong_slot": 0,
+        "separation": 0
+      },
+      "reason": "all_rescued",
+      "events": [
+        "delivered_core",
+        "all_rescued"
+      ]
+    },
+    {
+      "seed": 60003,
+      "first_complete": true,
+      "reward": 149.232,
+      "options": {
+        "fastest": 16,
+        "highest_value": 0,
+        "core_first": 0,
+        "casualty_first": 0,
+        "green_first": 0
+      },
+      "score": 140,
+      "other_score": 0,
+      "steps": 504,
+      "team": "blue",
+      "delivered": {
+        "ordinary": 8,
+        "core": 4,
+        "casualty": 4,
+        "danger": 0
+      },
+      "counts": {
+        "blocked": 0,
+        "wrong_slot": 0,
+        "separation": 0
+      },
+      "reason": "all_rescued",
+      "events": [
+        "delivered_casualty",
+        "all_rescued"
+      ]
+    },
+    {
+      "seed": 60004,
+      "first_complete": true,
+      "reward": 151.095,
+      "options": {
+        "fastest": 16,
+        "highest_value": 0,
+        "core_first": 0,
+        "casualty_first": 0,
+        "green_first": 0
+      },
+      "score": 140,
+      "other_score": 0,
+      "steps": 615,
+      "team": "red",
+      "delivered": {
+        "ordinary": 8,
+        "core": 4,
+        "casualty": 4,
+        "danger": 0
+      },
+      "counts": {
+        "blocked": 0,
+        "wrong_slot": 0,
+        "separation": 0
+      },
+      "reason": "all_rescued",
+      "events": [
+        "delivered_ordinary",
+        "all_rescued"
+      ]
+    },
+    {
+      "seed": 60005,
+      "first_complete": true,
+      "reward": 127.719,
+      "options": {
+        "fastest": 15,
+        "highest_value": 0,
+        "core_first": 0,
+        "casualty_first": 0,
+        "green_first": 0
+      },
+      "score": 125,
+      "other_score": 0,
+      "steps": 743,
+      "team": "red",
+      "delivered": {
+        "ordinary": 8,
+        "core": 4,
+        "casualty": 3,
+        "danger": 0
+      },
+      "counts": {
+        "blocked": 0,
+        "wrong_slot": 0,
+        "separation": 0
+      },
+      "reason": "stopped_15s",
+      "events": [
+        "stopped_15s"
+      ]
+    }
+  ]
+}
