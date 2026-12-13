@@ -4,17 +4,30 @@
 
 ## 从 Windows 开始
 
-在解压后的项目根目录打开 PowerShell，路径可含中文。优先 Python 3.12 x64。已完成安装可直接从第 2 行开始。
+先把 ZIP **完整解压**，找到同时包含 `b3` 和 `tools` 两个文件夹的项目目录。
+
+- 双击 **view.cmd**：打开完整赛场。窗口初始化需要几秒；按 C 切换镜头，按 P 暂停，R 重开。
+- 双击 **train.cmd**：开始 32,768 步单绿块 PPO 热身，模型和日志写入当前目录的 `runs\warmup-随机编号`。这是独立的无画面训练，结束后保留终端供查看。
+- 两个入口均**不会调用 PowerShell 脚本**。不需要运行 setup.ps1，不要改系统脚本策略。已下载旧版本请把新版的 view.cmd、train.cmd、tools/start.cmd 和 tools/launch.py 一起更新。
+
+优先使用本项目 `.venv`；若不可用，检查当前用户桌面 `B3_MuJoCo_RL\.venv`。复用桌面环境只使用其解释器和依赖，代码和训练输出仍在当前项目中。两者均不可用时，启动器查找 64 位 Python 3.11–3.13（推荐 3.12），用 venv 和 pip 在当前项目创建或补齐 .venv。首次安装需要联网、磁盘空间和可写目录，可能需要几分钟；不向全局 Python 或其他项目安装依赖。找不到 Python 可将环境变量 B3_PYTHON 设为 python.exe 的完整路径。界面需要 OpenGL；摄像头是沙盘虚拟相机。
+
+**可选自检**：在当前目录打开 CMD 或 PowerShell，下面两行无需图形窗口。第一行显示实际使用的解释器、项目位置和已读取的私有装配组件数，第二行做 256 步 CPU 临时训练并回读评估，结束后清理临时权重。
+
+~~~bat
+.\view.cmd --doctor
+.\train.cmd --smoke
+~~~
+
+下面是可选 PowerShell 命令，先把 `$py` 设为上面输出的 Python 路径。只有准备好私有 CAD 网格才用 --require-cad。
 
 ~~~powershell
-.\setup.ps1
 $py = '.\.venv\Scripts\python.exe'
-& $py -m b3 doctor --require-cad
+if (!(Test-Path $py)) { $py = "$HOME\Desktop\B3_MuJoCo_RL\.venv\Scripts\python.exe" }
+& $py -m b3 doctor
 & $py -m b3 view --stage solo --camera follow --require-cad
 & $py -m b3 view --stage match --team red --spawn 1 --camera free
 ~~~
-
-也可双击 **view.cmd** 打开完整赛场。独立安装的脚本只写本项目的 .venv；默认尝试读取桌面「工创」原 .venv-yolo 中现成的 PyTorch 等依赖，不执行其训练代码，不向其中安装。若旧环境不存在，用 `./setup.ps1 -Python C:\Path\To\python.exe -Fresh` 在全新目录独立安装。首次安装需网络。若策略不允许运行 .ps1，可用标准 `python -m venv .venv` 后 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`，无需更改安全设置。图形界面需要 OpenGL；摄像头为沙盘虚拟相机。
 
 | 操作 | 命令或按键 |
 |---|---|
@@ -33,7 +46,7 @@ view / eval / record 不指定 --policy 时为**脚本基线**，不是训练完
 双击 **train.cmd** 启动单绿块热身。推荐按以下顺序，每阶段用独立输出目录，防止覆盖检查点。完整场地初始阵列紧凑，随机策略或示例驾驶很可能违规；先让模型学会推进和靠近。
 
 ~~~powershell
-$py = '.\.venv\Scripts\python.exe'
+# 继续使用上面选定的 $py
 & $py -m b3 train --stage solo --steps 32768 --workers 2 --run runs\s1
 & $py -m b3 eval --stage solo --policy runs\s1\policy.zip --episodes 10 --seconds 15
 & $py -m b3 train --stage approach --policy runs\s1\policy.zip --randomize --steps 131072 --workers 4 --run runs\s2

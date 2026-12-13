@@ -1,14 +1,9 @@
 @echo off
-setlocal
-cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
-  powershell.exe -NoProfile -File "%~dp0setup.ps1"
-  if errorlevel 1 goto failed
-)
-".venv\Scripts\python.exe" -m b3 train --stage solo --steps 32768 --workers 2 --run runs\warmup-%RANDOM%
-if not errorlevel 1 goto done
-:failed
-echo See README.md for setup and diagnostics.
-:done
-pause
-
+setlocal EnableExtensions DisableDelayedExpansion
+pushd "%~dp0" || (echo Cannot enter the project folder. & pause & exit /b 1)
+call tools\start.cmd train "%~1"
+set "rc=%errorlevel%"
+popd
+if not "%rc%"=="0" echo B3 failed. See the message above and README.md.
+if "%~1"=="" pause
+exit /b %rc%

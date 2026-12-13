@@ -1,14 +1,9 @@
 @echo off
-setlocal
-cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
-  powershell.exe -NoProfile -File "%~dp0setup.ps1"
-  if errorlevel 1 goto failed
-)
-".venv\Scripts\python.exe" -m b3 view --stage match --camera free --team red --spawn 1
-if not errorlevel 1 exit /b 0
-:failed
-echo See README.md for setup and diagnostics.
-pause
-exit /b 1
-
+setlocal EnableExtensions DisableDelayedExpansion
+pushd "%~dp0" || (echo Cannot enter the project folder. & pause & exit /b 1)
+call tools\start.cmd view "%~1"
+set "rc=%errorlevel%"
+popd
+if not "%rc%"=="0" echo B3 failed. See the message above and README.md.
+if not "%rc%"=="0" if "%~1"=="" pause
+exit /b %rc%
