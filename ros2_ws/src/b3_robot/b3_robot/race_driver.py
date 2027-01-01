@@ -2,6 +2,8 @@
 
 One valid sample can authorize at most one apply call. No independent thread
 renews outputs, and no failed action is replayed. Angles are commands only.
+Supports simultaneous dual-servo motion via BOTH_ANGLE (0x2B) with seamless
+sequential fallback on older F407 v2.3.7 firmware.
 """
 import math
 import statistics
@@ -10,7 +12,7 @@ import time
 from .poses import DOWN, FRONT, FLAT, OPEN
 
 
-ACCEL, NAV = 0x1B, 0x2A
+ACCEL, NAV, BOTH_ANGLE = 0x1B, 0x2A, 0x2B
 # See F407 control.c / control.h. The F407 stops at 150 ms without
 # KEEP and terminates each NAV segment at 5200 ms, regardless of KEEP.
 BEAT_S = .035
@@ -42,8 +44,6 @@ class SpinShock:
             self.dz = 0.
             return
         dx, dy, dz = (v-u for v,u in zip(xyz,old))
-        # Project onto the commanded direction. Normal spin-up and commanded
-        # braking are not evidence of a collision.
         sign = 1 if pwm[1]>pwm[0] else -1 if pwm[1]<pwm[0] else 0
         cause = None
         if math.hypot(dx,dy) >= self.XY_JUMP:
@@ -67,6 +67,7 @@ class Driver:
         self._action = None
         self._completed = {}
         self._fresh = False
+        self._dual_servo = True
         self._zero = []
         self._last = None
         self._yaw = self._rate = 0.
@@ -122,7 +123,7 @@ class Driver:
                     raise RuntimeError('F407 有未结束的其他动作')
             elif key or phase in (w.SW_STOP, w.ABORTED):
                 raise RuntimeError('SW1 停机或 F407 已中止，取消本次运行')
-            elif self._action and self._action[0] == 'servo' and phase == w.DONE:
+            elif self._action and self._action[0] in ('servo', 'servos') and phase == w.DONE:
                 self._finish_servo()
             elif phase != (w.RUNNING if self._action else w.IDLE):
                 raise RuntimeError('F407 动作状态异常，禁止自动重启')
@@ -175,18 +176,58 @@ class Driver:
         return role in self._completed and self._completed[role] == degrees
 
     def _finish_servo(self):
-        _, role, degrees = self._action
         phase, _, *refs = self.board.exchange(self.w.REFS)
+        if self._action[0] == 'servos':
+            _, g_deg, m_deg = self._action
+            t0, t1 = self._target
+            if phase != self.w.DONE or refs[0] != t0 or refs[1] != t1:
+                raise RuntimeError('双舵机结束时参考脉宽不符')
+            self._halt((self.w.DONE,))
+            self._completed['gate'] = g_deg
+            self._completed['gimbal'] = m_deg
+            return
+        _, role, degrees = self._action
         if phase != self.w.DONE or refs[SERVO[role][0]] != self._target:
             raise RuntimeError('舵机结束时参考脉宽不符')
         self._halt((self.w.DONE,))
         self._completed[role] = degrees
 
+    def _resolve_servos(self, cmd):
+        """Expand ('servos', gate, gimbal) when only one needs to move or firmware lacks 0x2B."""
+        if cmd[0] != 'servos':
+            return cmd
+        _, g_deg, m_deg = cmd
+        need_g = not self.servo_done('gate', g_deg)
+        need_m = not self.servo_done('gimbal', m_deg)
+        if not need_g and not need_m:
+            return ('stop',)
+        if need_g and need_m and self._dual_servo:
+            return cmd
+        return ('servo', 'gate', g_deg) if need_g else ('servo', 'gimbal', m_deg)
+
     def _start(self, cmd):
         w = self.w
+        cmd = self._resolve_servos(cmd)
+        if cmd == ('stop',):
+            return
         if cmd[0] == 'drive':
             start = tuple(20 if x > 0 else -20 for x in cmd[1:])
             op, a, b = NAV, start[0] & 65535, start[1] & 65535
+        elif cmd[0] == 'servos':
+            _, g_deg, m_deg = cmd
+            phase, _, *refs = self.board.exchange(w.REFS)
+            if phase != w.IDLE:
+                raise RuntimeError('舵机准备时底盘状态改变')
+            r0 = refs[0] or 1500
+            r1 = refs[1] or 1500
+            t0 = self.pulse(self.calibration['servo']['gate'], g_deg)
+            t1 = self.pulse(self.calibration['servo']['gimbal'], m_deg)
+            op, a, b = BOTH_ANGLE, t0, t1
+            self._target = (t0, t1)
+            self._completed.pop('gate', None)
+            self._completed.pop('gimbal', None)
+            span = max(abs(t0 - r0), abs(t1 - r1))
+            self._timeout = max(.70, .55 + .02 * math.ceil(span / 5)) + .30
         else:
             _, role, degrees = cmd
             if self.servo_done(role, degrees):
@@ -200,7 +241,6 @@ class Driver:
             b = self.pulse(self.calibration['servo'][role], degrees)
             self._target = b
             self._completed.pop(role, None)
-            # F407 ramps by 5 us per 20 ms after settling and holds for 300 ms.
             self._timeout = max(.70, .55 + .02 * math.ceil(abs(b-a) / 5)) + .30
         self._recent()
         phase, token, *_ = self.board.exchange(w.PREP, 0, w.VERSION)
@@ -209,7 +249,17 @@ class Driver:
         self._recent()
         self._start_at = self._beat_at = self.clock()
         self._token, self._seq = token, 0
-        if self.board.exchange(op, token, a, b, 0)[0] != w.RUNNING:
+        try:
+            res_phase = self.board.exchange(op, token, a, b, 0)[0]
+        except Exception:
+            if op == BOTH_ANGLE:
+                # Older F407 v2.3.7 lacks 0x2B; clear ABORTED and fall back cleanly to sequential.
+                self._dual_servo = False
+                self.board.exchange(w.STOP)
+                self._start(('servo', 'gate', cmd[1]))
+                return
+            raise
+        if res_phase != w.RUNNING:
             raise RuntimeError('F407 未启动请求的动作')
         self._action = cmd
         if op == NAV:
@@ -222,14 +272,15 @@ class Driver:
         if drive:
             if (cmd[0] != 'drive' or elapsed >= SEGMENT_S
                     or any(v * old < 0 for v, old in zip(cmd[1:], self.pwm))):
-                # Restart only on a new sample and a fresh caller request.
                 self._halt((self.w.RUNNING,))
                 return
-        elif cmd != self._action:
-            self._halt((self.w.RUNNING, self.w.DONE))
-            return
-        elif elapsed > self._timeout:
-            raise RuntimeError('舵机超时')
+        else:
+            effective = self._resolve_servos(cmd)
+            if effective != self._action:
+                self._halt((self.w.RUNNING, self.w.DONE))
+                return
+            if elapsed > self._timeout:
+                raise RuntimeError('舵机超时')
         if now - self._beat_at < BEAT_S:
             return
         self._seq += 1
@@ -264,6 +315,11 @@ class Driver:
                 if (role not in SERVO or type(angle) not in (int, float)
                         or not SERVO[role][1] <= angle <= SERVO[role][2]):
                     raise ValueError(f'前门 {FLAT}–{OPEN}°，云台 {DOWN}–{FRONT}°')
+            elif len(cmd) == 3 and cmd[0] == 'servos':
+                _, g_deg, m_deg = cmd
+                if (type(g_deg) not in (int, float) or type(m_deg) not in (int, float)
+                        or not FLAT <= g_deg <= OPEN or not DOWN <= m_deg <= FRONT):
+                    raise ValueError(f'双舵机范围：前门 {FLAT}–{OPEN}°，云台 {DOWN}–{FRONT}°')
             elif cmd != ('stop',):
                 raise ValueError('未知竞赛动作')
             if self._action:

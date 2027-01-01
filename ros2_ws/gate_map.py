@@ -187,7 +187,7 @@ class Pocket:
         elif error in ('AREA_LOW','OFF_CENTER'):
             state='ENTERING'
         elif not error:
-            state='SINGLE' if obs['bottom_y']>=g['y_safe_close'] else 'ENTERING'
+            state='SINGLE' if max(obs['bottom_y'],obs.get('foot_y',0))>=g['y_safe_close'] else 'ENTERING'
             error='BOTTOM OK' if state=='SINGLE' else 'EARLY'
         if state in ('MULTIPLE','ENTERING','EMPTY','SINGLE') or error=='NO_BOX':
             plan=guidance(v,green,other,boxes,rear=error=='REAR_GREEN')

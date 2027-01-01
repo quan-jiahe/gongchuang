@@ -50,6 +50,15 @@ static void zero(Controller *s){s->out=(Outputs){0,0,0,0};}
 static void end(Controller *s,unsigned phase){zero(s);s->phase=(uint8_t)phase;s->token=0;s->active_token=0;s->act=0;}
 void abort_outputs(Controller *s){end(s,ABORTED);}
 static unsigned min(unsigned a,unsigned b){return a<b?a:b;}
+static uint16_t ramp_us(uint16_t start,int delta,uint32_t elapsed){
+    int us=start;
+    if(elapsed>=POS_SETTLE_MS){
+        unsigned diff=(unsigned)(delta<0?-delta:delta);
+        int step=(int)min(diff,POS_STEP_US*((elapsed-POS_SETTLE_MS)/20u+1u));
+        us+=(delta<0?-step:step);
+    }
+    return (uint16_t)us;
+}
 void tick(Controller *s,uint32_t now,int down){
     if(down){end(s,SW_STOP);return;}
     if(s->phase==SW_STOP){end(s,ABORTED);return;} /* release never resumes */
@@ -61,16 +70,16 @@ void tick(Controller *s,uint32_t now,int down){
     if(s->act==DUAL||s->act==NAV){
         if(elapsed<2u)return;
         s->out.left=s->value;s->out.right=s->value_r;
+    }else if(s->act==BOTH_ANGLE){
+        uint16_t u0=ramp_us(s->ref,s->value,elapsed);
+        uint16_t u1=ramp_us(s->ref_r,s->value_r,elapsed);
+        s->last_us[0]=u0;s->last_us[1]=u1;
+        s->out.pc6=u0;s->out.pc7=u1;
     }else{
         unsigned i=s->act==PC7_ANGLE;
-        int us=s->ref;
-        if(elapsed>=POS_SETTLE_MS){
-            unsigned diff=(unsigned)(s->value<0?-s->value:s->value);
-            int step=(int)min(diff,POS_STEP_US*((elapsed-POS_SETTLE_MS)/20u+1u));
-            us+=(s->value<0?-step:step);
-        }
-        s->last_us[i]=(uint16_t)us;
-        if(i)s->out.pc7=(uint16_t)us;else s->out.pc6=(uint16_t)us;
+        uint16_t us=ramp_us(s->ref,s->value,elapsed);
+        s->last_us[i]=us;
+        if(i)s->out.pc7=us;else s->out.pc6=us;
     }
 }
 static int signed16(uint16_t v){return v>32767u?(int)v-65536:(int)v;}
@@ -112,7 +121,7 @@ unsigned command(Controller *s,Frame f,uint32_t now,int down){
     if(s->phase==RUNNING)return BUSY;
     if(s->phase!=ARMED||!f.token||f.token!=s->token)return LOCKED;
     s->token=0;
-    int value=0,value_r=0;uint16_t ref=0,limit=0;
+    int value=0,value_r=0;uint16_t ref=0,ref_r=0,limit=0;
     if(f.op==NAV){
         value=signed16(f.a);value_r=signed16(f.b);
         if(f.c || (value!=20&&value!=-20) || (value_r!=20&&value_r!=-20))return reject(s);
@@ -131,13 +140,24 @@ unsigned command(Controller *s,Frame f,uint32_t now,int down){
         /* H1 120..210 degrees. Validate both ends of the entire ramp. */
         unsigned lo=i?1000u:GATE_FLAT_US,hi=i?2000u:GATE_OPEN_US;
         if(f.a!=ref||ref<lo||ref>hi||f.b<lo||f.b>hi||f.c)return reject(s);
-        /* Leave time at target even for a full-stroke request. */
         unsigned span=(unsigned)(value<0?-value:value);
-        unsigned duration=POS_SETTLE_MS+20u*((span+POS_STEP_US-1u)/POS_STEP_US)+300u;
+        unsigned duration=POS_SETTLE_MS+20u*((span+POS_STEP_US-1u)/POS_STEP_US)+POS_HOLD_MS;
+        limit=(uint16_t)(duration<ANGLE_MS?ANGLE_MS:duration);
+    }else if(f.op==BOTH_ANGLE){
+        ref=s->last_us[0]?s->last_us[0]:1500u;
+        ref_r=s->last_us[1]?s->last_us[1]:1500u;
+        if(ref<GATE_FLAT_US||ref>GATE_OPEN_US||f.a<GATE_FLAT_US||f.a>GATE_OPEN_US||
+           ref_r<1000u||ref_r>2000u||f.b<1000u||f.b>2000u||f.c)return reject(s);
+        value=(int)f.a-(int)ref;
+        value_r=(int)f.b-(int)ref_r;
+        unsigned sp0=(unsigned)(value<0?-value:value);
+        unsigned sp1=(unsigned)(value_r<0?-value_r:value_r);
+        unsigned span=sp0>sp1?sp0:sp1;
+        unsigned duration=POS_SETTLE_MS+20u*((span+POS_STEP_US-1u)/POS_STEP_US)+POS_HOLD_MS;
         limit=(uint16_t)(duration<ANGLE_MS?ANGLE_MS:duration);
     }else return reject(s);
     zero(s);s->phase=RUNNING;s->act=f.op;s->start_at=now;
     s->beat_at=now;s->beat_seq=0;s->active_token=f.token;
-    s->value=value;s->value_r=value_r;s->ref=ref;s->limit_ms=limit;
+    s->value=value;s->value_r=value_r;s->ref=ref;s->ref_r=ref_r;s->limit_ms=limit;
     return OK;
 }

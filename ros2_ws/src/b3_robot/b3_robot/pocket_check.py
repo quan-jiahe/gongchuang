@@ -101,6 +101,17 @@ def measure(image, boxes, g):
         dark &= ~cv2.dilate(green,np.ones((19,9),np.uint8))
     blobs=cv2.connectedComponentsWithStats(cv2.morphologyEx(dark,cv2.MORPH_OPEN,kernel))[2]
     out['dark_object']=bool(np.any(blobs[1:,4]>=200))
+    if not hits and area>=lo*ref and other==0 and not out['dark_object']:
+        # YOLO can drop a green block seated right against the bottom edge; keep it
+        # alive if HSV confirms one clean, centered, deeply seated green blob.
+        stats=cv2.connectedComponentsWithStats(green)[2][1:]
+        big=[s for s in stats if s[4]>.04*ref]
+        if len(big)==1:
+            bx,by,bw,bh,_=big[0]
+            fx,fy,fu,fv=float(l+bx),float(t+by),float(l+bx+bw),float(t+by+bh)
+            if fv>=g['y_safe_close'] and abs((fx+fu)/2-g['center_x'])<=g['x_center_tol']:
+                hits=[(fx,fy,fu,fv)]
+                out['hsv_fallback']=True
     if not hits:
         return dict(out,error='EMPTY' if area<.03*ref else 'NO_BOX')
     x,y,u,v=hits[0]
