@@ -1,0 +1,10 @@
+# Keep the deployed script and firmware checksums identical across platforms.
+* -text
+*.bin binary
+*.pt binary
+*.npz binary
+*.png binary
+*.pdf binary
+*.jpg binary
+*.sh text eol=lf
+ros2_ws/b3 text eol=lf

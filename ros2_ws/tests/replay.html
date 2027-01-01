@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>B3 · 视觉导航实验</title>
+<style>
+*{box-sizing:border-box}body{margin:5vh auto;padding:0 4vw;max-width:1250px;color:#e9eef8;background:#0a121e;font:16px system-ui}header,footer,.group{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}b,output{color:#6fe4c1}h1{margin:8px 0 20px;font-size:28px}article{background:#121f30;border:1px solid #253649;border-radius:16px;padding:18px;margin:10px 0}main{display:grid;grid-template-columns:1.6fr 1fr;gap:15px}canvas{width:100%;display:block}button,select{padding:10px 16px;background:#22344c;border:none;border-radius:8px;color:white;font:inherit}button{background:#69e1bf;color:#091d27;cursor:pointer}input{flex:1;min-width:120px;accent-color:#6fe4c1}small,p{color:#9eb1c9}output{font-size:22px} @media(max-width:750px){main{display:block}}
+</style>
+<header><div><b>B3　 /　 ROS 2　 ·　 03 — 04</b><h1>绿块接近与绕障</h1></div><select id="scene"></select></header>
+<main><article>场地俯视　<small>每格 25 cm</small><canvas id="map" width="800" height="480"></canvas></article>
+<article>模拟相机　<b id="pose"></b><canvas id="cam" width="640" height="480"></canvas><div class="group"><output id="action"></output><small id="stamp"></small></div></article></main>
+<article><footer><button id="play">暂停</button><input id="seek" type="range" min="0" value="0"><span id="clock"></span></footer></article>
+<p>绿色为目标，红色为障碍，蓝色为小车。画面使用合成检测框，俯视图使用仿真真值。终点为近场复核，尚未模拟拾取。</p>
+<script>
+const data=/*DATA*/, $=id=>document.getElementById(id), names=['直接接近','短时遮挡','多个绿块','危险块绕行','画面延迟','开局搜索','综合干扰']
+Object.keys(data).forEach((s,i)=>$('scene').add(new Option(names[i],s)))
+const labels={LEFT:'向左对准',RIGHT:'向右对准',LOOK_DOWN:'低头复核',LOOK_UP:'抬头重找',APPROACH:'接近目标',PASS:'绕过障碍',AVOID_LEFT:'向左避让',AVOID_RIGHT:'向右避让',HOLD:'到达复核点',STOP:'等待新帧',VERIFY:'确认目标',COAST:'短时缓行',SCAN_LEFT:'向左搜索',SCAN_RIGHT:'向右搜索'}
+let rows,objects,i=0,playing=true
+function draw(){
+const [x,y,a,p,s,boxes]=rows[i],m=$('map').getContext('2d'),c=$('cam').getContext('2d')
+m.clearRect(0,0,800,480);m.strokeStyle='#233449';m.lineWidth=1
+for(let n=0;n<800;n+=60){m.beginPath();m.moveTo(n,0);m.lineTo(n,480);m.moveTo(0,n);m.lineTo(800,n);m.stroke()}
+const X=x=>120+x*240,Y=y=>240-y*240,color=k=>k==='green'?'#6fe4a2':'#ff786c'
+m.strokeStyle='#82b6ff';m.lineWidth=4;m.beginPath();rows.slice(0,i+1).forEach(r=>m.lineTo(X(r[0]),Y(r[1])));m.stroke()
+for(const [k,u,v] of objects){m.fillStyle=color(k);m.fillRect(X(u)-13,Y(v)-13,26,26)}
+m.save();m.translate(X(x),Y(y));m.rotate(-a);m.fillStyle='#7badff';m.fillRect(-30,-22,60,44);m.fillStyle='#081a34';m.beginPath();m.moveTo(17,0);m.lineTo(-7,12);m.lineTo(-7,-12);m.fill();m.restore()
+c.fillStyle='#091321';c.fillRect(0,0,640,480);c.strokeStyle='#516987';c.strokeRect(320,0,1,480)
+for(const b of boxes){const [l,t,r,h]=b.xyxy;c.strokeStyle=color(b.kind);c.lineWidth=4;c.strokeRect(l,t,r-l,h-t);c.fillStyle=c.strokeStyle;c.font='22px system-ui';c.fillText(b.kind,l,t-9)}
+$('pose').textContent='H2 '+p+'°';$('action').textContent=labels[s];$('stamp').textContent='帧 '+(i+1)+' / '+rows.length;$('clock').textContent=(i/10).toFixed(1)+' s';$('seek').value=i
+$('play').textContent=playing?'暂停':i===rows.length-1?'重播':'继续'
+}
+$('scene').onchange=()=>{({rows,objects}=data[$('scene').value]);$('seek').max=rows.length-1;i=0;playing=true;draw()}
+$('seek').oninput=()=>{i=+$('seek').value;playing=false;draw()}
+$('play').onclick=()=>{if(i===rows.length-1)i=0;playing=!playing;draw()}
+$('scene').value='combined';$('scene').onchange()
+setInterval(()=>{if(playing){if(++i>=rows.length-1)playing=false;draw()}},100)
+</script></html>

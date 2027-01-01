@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="380" viewBox="0 0 800 380">
+<defs><linearGradient id="ground" x2="0" y2="1"><stop stop-color="#27364b"/><stop offset="1" stop-color="#121c27"/></linearGradient><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#101728"/><stop offset="1" stop-color="#17263e"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h800v380H0z"/><path fill="url(#ground)" d="M0 148h800v232H0z"/>
+<g stroke="#394f66" fill="none" stroke-width="2"><path d="m400 148 395 232m-395-232 205 232m-205-232 61 232m-61-232-61 232m61-232L204 380m196-232L5 380M0 176h800M0 216h800M0 276h800M0 349h800"/></g>
+<path fill="#4552a1" d="M125 250h110l39-29h-97z"/><path fill="#764256" d="M566 224h91l59 32H603z"/>
+<g stroke="#0f1925" stroke-width="2"><path d="m453 235 40-11 24 12-40 13z" fill="#95e0b0"/><path d="m453 235 24 14v33l-24-16z" fill="#59a976"/><path d="m477 249 40-13v30l-40 16z" fill="#41845e"/>
+<path d="m302 202 30-6 20 8-30 9z" fill="#82d295"/><path d="m302 202 20 11v26l-20-12z" fill="#508e68"/><path d="m322 213 30-9v25l-30 10z" fill="#38684d"/>
+<path d="m371 214 25-8 18 9-28 9z" fill="#ffbe73"/><path d="m371 214 15 10v24l-15-11z" fill="#cd844d"/><path d="m386 224 28-9v23l-28 10z" fill="#a36445"/></g>
+<path d="m209 348 191-59 191 59" fill="none" stroke="#8dbbe2" opacity=".35" stroke-width="4" stroke-dasharray="9 8"/>
+<rect x="19" y="17" width="153" height="31" rx="9" fill="#102f2b" stroke="#3d7b62"/><text x="34" y="39" fill="#b0f1d8" font-family="sans-serif" font-size="16">B3 模拟前视画面</text></svg>

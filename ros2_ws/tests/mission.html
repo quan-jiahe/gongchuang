@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>B3 · 首趟转运模拟</title>
+<style>
+*{box-sizing:border-box}body{margin:3vh auto;width:min(1060px,94%);font:15px system-ui;color:#e7effb;background:#09131c}
+header,footer,.line,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(20px,3vw,30px);margin:5px 0}h2{margin:0;font-size:21px}small,p{color:#9ab0bf}small{font-size:13px}b{color:#71e4cb;letter-spacing:1px}
+main{display:grid;grid-template-columns:1.55fr 1fr;gap:14px;margin:16px 0}
+article,footer{border:1px solid #263d4b;background:#101f2b;padding:18px;border-radius:16px}
+canvas{width:100%;display:block}#detail{margin:14px 0;background:#091722;border-radius:10px}
+select,button{background:#1e3546;color:#e6f1f6;border:0;font:inherit;padding:10px 14px;cursor:pointer;border-radius:8px}
+button:not(.active):hover{background:#35576a}#play,.active{background:#76e2c9;color:#09241d;font-weight:600}
+input{flex:1;min-width:140px;accent-color:#76e2c9}nav{gap:5px;margin-top:12px}nav button{flex:1;font-size:14px;white-space:nowrap;padding:9px 5px}output{font-variant-numeric:tabular-nums}#note{min-height:44px;line-height:1.6;color:#c2d3dd}#result{font-size:16px}hr{border:0;border-top:1px solid #294050;margin:15px 0}
+@media(max-width:760px){main{grid-template-columns:1fr}article{padding:12px}}
+</style>
+<header><div><b>B3　 /　 DEMO 05　 ·　 离线仿真</b><h1>首趟转运 · 单绿块</h1></div><select id="scene" aria-label="仿真场景"></select></header>
+<main><article><div class="line"><strong>行驶轨迹与物资落点</strong><small>局部俯视 · 每格 25 cm</small></div>
+<canvas id="map" width="1020" height="690"></canvas>
+<div class="line"><small>🟩 普通物资　🟦 车辆　🟧 危险块</small><b id="team"></b></div></article>
+<article><div class="line"><h2 id="stage"></h2><small id="tick"></small></div>
+<canvas id="detail" width="700" height="300"></canvas>
+<div class="line"><output id="h1"></output><output id="h2"></output></div>
+<hr><div class="line"><span id="cargo"></span><b id="result"></b></div><p id="note"></p></article></main>
+<footer><button id="play">暂停</button><input aria-label="回放进度" id="seek" type="range" min="0"><output id="clock"></output><select id="speed" aria-label="倍速"><option value=".5">0.5×</option><option value="1">1×</option><option selected value="2">2×</option><option value="4">4×</option></select></footer>
+<nav id="steps"></nav><p>点击阶段跳转。放大图随车头移动，投放后聚焦围栏。地面接触、前门行程和落区观测均为模拟，时间按每帧 0.1 秒估算。</p>
+<script>
+const data=/*DATA*/, $=id=>document.getElementById(id)
+const names=['红队 · 首趟','蓝队 · 首趟','首次漏收','途中滑脱','落区遮挡','综合干扰','压线未入区']
+Object.keys(data).forEach((k,j)=>$('scene').add(new Option(names[j],k)))
+const titles={GUIDE:'搜索与接近',OPEN:'打开前门',SCOOP:'低速收拢',SECURE:'确认单块',REACQUIRE:'退开重收',TRANSPORT:'沿地面运输',DOCK:'对准围栏',RELEASE:'开启投放',PUSH:'向前推送',BACK:'后退脱离',VERIFY:'复核落点',DONE:'交付完成',UNCONFIRMED:'未确认交付'}
+const hints={GUIDE:'复用 Demo 04 的合成检测框，对准绿块后低头复核。',OPEN:'云台看向推斗，等待前门全开。',SCOOP:'微调方向，让绿块进入两侧挡板之间。',SECURE:'前门放平，连续三帧确认推斗内恰有一块绿块。',REACQUIRE:'检测到漏收或滑脱，后退并重新对准原目标。',TRANSPORT:'推斗约束绿块沿地面滑动，向本队物资区前的对准点行进。',DOCK:'校正车头方向，正对本队物资区。',RELEASE:'切换近场视角，打开前门。',PUSH:'车体停在围栏外侧，模拟前门将物资推过围栏。',BACK:'退开让出观察空间，物资应留在地面。',VERIFY:'独立检查绿块四边和围栏的位置，连续三帧完全在区内才确认。',DONE:'首趟单绿块已完全进入本队物资区。',UNCONFIRMED:'绿块仍压围栏，推斗变空不能认定投放成功。'}
+let sim,frames,i,playing,marks,elapsed=0
+function draw(id,zoom){
+const c=$(id),g=c.getContext('2d'),[x,y,a,bx,by,gate,cam,s]=frames[i],z=sim.zone,sc=zoom?860:321
+const cx=zoom?(x>2.3?2.51:x+.09):1.50,cy=zoom?(y+by)/2:1.48
+g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height)
+g.translate(c.width/2,c.height/2);g.scale(sc,-sc);g.translate(-cx,-cy)
+function rect(x,y,w,h,color){g.fillStyle=color;g.fillRect(x,y,w,h)}
+function line(points,color,w){g.lineWidth=w;g.strokeStyle=color;g.beginPath();points.forEach(([u,v])=>g.lineTo(u,v));g.stroke()}
+for(let j=0;j<=12;j++){line([[j/4,0],[j/4,3]],'#203847',.002);line([[0,j/4],[3,j/4]],'#203847',.002)}
+const tint=sim.team==='blue'?'#518cff':'#ff7380'
+rect(z[0],z[1],z[2]-z[0],z[3]-z[1],tint+'38');rect(z[0]-.008,z[1],.008,z[3]-z[1],tint)
+line([[z[0],z[1]],[z[2],z[1]],[z[2],z[3]],[z[0],z[3]]],tint,.005)
+if(!zoom){g.save();g.translate(2.58,z[3]+.045);g.scale(1,-1);g.fillStyle=tint;g.font='.057px system-ui';g.fillText('本队物资区',0,0);g.restore()}
+line(frames.slice(0,i+1).map(f=>f.slice(0,2)),'#719bc7',.01)
+line(frames.slice(0,i+1).map(f=>f.slice(3,5)),'#58ce8a',.005)
+for(const [k,u,v] of sim.objects)rect(u-.04,v-.04,.08,.08,k==='green'?'#5eef91':'#ff9d45')
+g.save();g.translate(x,y);g.rotate(a);rect(-.205,-.09,.205,.18,'#71adf5')
+for(const y of [-.113,.085]){rect(-.16,y,.095,.028,'#40577d');rect(-.015,y,.14,.028,'#9bbeda')}
+rect(-.012,-.09,.018,.18,'#e8f1ff')
+const gap=.082*(gate-120)/90
+for(const side of [-1,1])rect(.117,side<0?-.087:gap,.012,.087-gap,'#ffd17a')
+line([[-.128,-.035],[-.077,0],[-.128,.035]],'#183249',.015);g.restore()
+rect(bx-.04,by-.04,.08,.08,'#63f693');rect(bx-.028,by-.028,.056,.056,'#21c874')
+}
+function paint(){
+const [x,y,a,bx,by,g,c,s,event,loaded,seen]=frames[i]
+draw('map',false);draw('detail',true)
+$('stage').textContent=titles[s];$('note').textContent=hints[s]
+$('tick').textContent='帧 '+(i+1)+' / '+frames.length
+$('h1').textContent='H1 前门　'+g+'°';$('h2').textContent='H2 云台　'+c+'°'
+$('cargo').textContent=loaded?'推斗 · 1 块':'推斗 · 空'
+$('result').textContent=s==='DONE'?'模拟 +5 分':s==='UNCONFIRMED'?'压线 · 未计分':seen==='inside'?'落区复核中':seen==='partial'?'压线':'等待确认'
+$('result').style.color=seen==='partial'?'#ffc477':'#71e4cb'
+$('seek').value=i;$('clock').textContent=(i/10).toFixed(1)+' / '+((frames.length-1)/10).toFixed(1)+' s'
+$('play').textContent=playing?'暂停':i===frames.length-1?'重播':'继续'
+Array.from($('steps').children).forEach((b,j)=>b.className=i>=marks[j]&&!(i>=marks[j+1])?'active':'')
+}
+function jump(n){i=n;playing=false;paint()}
+$('scene').onchange=()=>{
+sim=data[$('scene').value];frames=sim.frames;i=0;playing=true
+$('team').textContent=sim.team==='blue'?'蓝队':'红队';$('seek').max=frames.length-1
+$('steps').replaceChildren();marks=[]
+frames.forEach((f,n)=>{if(n&&frames[n-1][7]===f[7])return
+if(!['GUIDE','OPEN','REACQUIRE','TRANSPORT','DOCK','PUSH','VERIFY','DONE','UNCONFIRMED'].includes(f[7]))return
+let b=document.createElement('button');b.textContent=titles[f[7]];b.onclick=()=>jump(n);marks.push(n);$('steps').append(b)})
+paint()}
+$('seek').oninput=()=>jump(+$('seek').value)
+$('play').onclick=()=>{if(i===frames.length-1)i=0;playing=!playing;paint()}
+$('scene').value='combined';$('scene').onchange()
+setInterval(()=>{if(playing&&(elapsed+=25*+$('speed').value)>=100){elapsed-=100;i++;if(i===frames.length-1)playing=false;paint()}},25)
+</script></html>

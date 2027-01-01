@@ -1,0 +1,27 @@
+{
+  "driver_verified": false,
+  "encoder": {
+    "left": {
+      "wheel_counts_per_turn": null,
+      "forward_ph_sign": 1,
+      "forward_count_sign": null
+    },
+    "right": {
+      "wheel_counts_per_turn": null,
+      "forward_ph_sign": 1,
+      "forward_count_sign": null
+    }
+  },
+  "servo": {
+    "gate": {
+      "channel": "pc6",
+      "mode": "position",
+      "points_deg_us": []
+    },
+    "gimbal": {
+      "channel": "pc7",
+      "mode": "position",
+      "points_deg_us": []
+    }
+  }
+}

@@ -1,0 +1,187 @@
+{
+  "vehicle": {
+    "name": "E01_W05_V07R20_world_mm.npz",
+    "sha256": "dbb4fca6f5230ba5196084ae98337038dd7e6365f3d21891dcdb14351ba2fa06",
+    "bytes": 13094515
+  },
+  "runtime": {
+    "absl-py": {
+      "version": "2.5.1",
+      "files": 31,
+      "bytes": 484207,
+      "outside_site_skipped": []
+    },
+    "cloudpickle": {
+      "version": "3.1.3",
+      "files": 8,
+      "bytes": 69755,
+      "outside_site_skipped": []
+    },
+    "etils": {
+      "version": "1.15.0",
+      "files": 103,
+      "bytes": 437303,
+      "outside_site_skipped": []
+    },
+    "farama-notifications": {
+      "version": "0.0.6",
+      "files": 7,
+      "bytes": 3762,
+      "outside_site_skipped": []
+    },
+    "filelock": {
+      "version": "4.3.2",
+      "files": 77,
+      "bytes": 1132957,
+      "outside_site_skipped": []
+    },
+    "fsspec": {
+      "version": "2026.9.0",
+      "files": 65,
+      "bytes": 814395,
+      "outside_site_skipped": []
+    },
+    "glfw": {
+      "version": "2.11.1",
+      "files": 13,
+      "bytes": 1364044,
+      "outside_site_skipped": []
+    },
+    "gymnasium": {
+      "version": "1.4.0",
+      "files": 247,
+      "bytes": 1532219,
+      "outside_site_skipped": []
+    },
+    "jinja2": {
+      "version": "3.1.6",
+      "files": 32,
+      "bytes": 498175,
+      "outside_site_skipped": []
+    },
+    "markupsafe": {
+      "version": "3.0.4",
+      "files": 12,
+      "bytes": 35810,
+      "outside_site_skipped": []
+    },
+    "mpmath": {
+      "version": "1.3.0",
+      "files": 93,
+      "bytes": 1955210,
+      "outside_site_skipped": []
+    },
+    "mujoco": {
+      "version": "3.17.0",
+      "files": 277,
+      "bytes": 55486867,
+      "outside_site_skipped": []
+    },
+    "networkx": {
+      "version": "3.7",
+      "files": 607,
+      "bytes": 7341255,
+      "outside_site_skipped": []
+    },
+    "numpy": {
+      "version": "2.5.5",
+      "files": 948,
+      "bytes": 41989438,
+      "outside_site_skipped": [
+        "..\\..\\Scripts\\f2py.exe",
+        "..\\..\\Scripts\\numpy-config.exe"
+      ]
+    },
+    "packaging": {
+      "version": "26.4",
+      "files": 30,
+      "bytes": 534893,
+      "outside_site_skipped": []
+    },
+    "pillow": {
+      "version": "13.0.0",
+      "files": 123,
+      "bytes": 14890133,
+      "outside_site_skipped": []
+    },
+    "pyopengl": {
+      "version": "3.1.10",
+      "files": 2900,
+      "bytes": 8025878,
+      "outside_site_skipped": []
+    },
+    "setuptools": {
+      "version": "84.2.1",
+      "files": 349,
+      "bytes": 3018308,
+      "outside_site_skipped": []
+    },
+    "stable-baselines3": {
+      "version": "2.9.2",
+      "files": 74,
+      "bytes": 669277,
+      "outside_site_skipped": []
+    },
+    "sympy": {
+      "version": "1.14.0",
+      "files": 1570,
+      "bytes": 26935418,
+      "outside_site_skipped": [
+        "..\\..\\Scripts\\isympy.exe",
+        "..\\..\\share\\man\\man1\\isympy.1"
+      ]
+    },
+    "torch": {
+      "version": "2.14.1+cu130",
+      "files": 12250,
+      "bytes": 3019299914,
+      "outside_site_skipped": [
+        "..\\..\\Scripts\\torchfrtrace.exe",
+        "..\\..\\Scripts\\torchrun.exe"
+      ]
+    },
+    "typing-extensions": {
+      "version": "4.16.0",
+      "files": 6,
+      "bytes": 182924,
+      "outside_site_skipped": []
+    },
+    "websockets": {
+      "version": "17.4",
+      "files": 63,
+      "bytes": 834387,
+      "outside_site_skipped": [
+        "..\\..\\Scripts\\websockets.exe"
+      ]
+    }
+  },
+  "policy": {
+    "note": "historical smoke only; not a competition model",
+    "sha256": "d88ae3c146f00f89dacafe6ed413e63ac2386968f17d2b8916469d5ddf5279db",
+    "settings": {
+      "mode": "train",
+      "stage": "match",
+      "team": "random",
+      "spawn": 0,
+      "seed": 42,
+      "seconds": 8.0,
+      "start_limit": 0,
+      "lip_mm": 10,
+      "wall_mm": 55,
+      "no_opponent": false,
+      "randomize": false,
+      "cad": null,
+      "require_cad": false,
+      "camera": "orbit",
+      "steps": 512,
+      "episodes": 3,
+      "workers": 2,
+      "device": "cpu",
+      "policy": null,
+      "run": "runs\\smoke_match",
+      "file": null,
+      "manual": false,
+      "speed": 1.0
+    }
+  }
+}

@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+set -eo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+root=$PWD
+app="$HOME/.local/share/b3-pi-workbench/v2.3.4-desktop"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/b3-pi-workbench"
+export B3_RUNTIME="${XDG_RUNTIME_DIR:-$HOME/.cache}/b3-ros2"
+mkdir -p "$B3_RUNTIME"
+chmod 700 "$B3_RUNTIME"
+image=docker.io/library/ros:jazzy-ros-base
+check_image() {
+    local target=$1 platform
+    platform=$(podman image inspect --format '{{.Os}}/{{.Architecture}}' "$target" 2>/dev/null) || return 1
+    [ "$platform" = linux/arm64 ] || { echo "镜像架构不符 $platform"; return 1; }
+    if [ "$target" != "$image" ]; then podman tag "$target" "$image" || return 1; fi
+    echo "B3_IMAGE_OK  $target  $platform"
+}
+get_image() {
+    local source host code
+    check_image "$image" && return 0
+    local sources=()
+    if [ -n "${B3_MIRROR:-}" ]; then
+        [[ "$B3_MIRROR" =~ ^[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo 'B3_MIRROR 只填写镜像站主机名';return 1; }
+        sources+=("$B3_MIRROR/library/ros:jazzy-ros-base")
+    fi
+    sources+=("$image" mirror.gcr.io/library/ros:jazzy-ros-base public.ecr.aws/docker/library/ros:jazzy-ros-base)
+    for source in "${sources[@]}"; do
+        host=${source%%/*}
+        [ "$host" != docker.io ] || host=registry-1.docker.io
+        echo "检查 $host"
+        if command -v curl >/dev/null; then
+            code=$(curl -sS -o /dev/null --connect-timeout 5 --max-time 9 -w '%{http_code}' "https://$host/v2/") || continue
+            case "$code" in 200|401|301|302|307|308) ;; *) echo "HTTP $code";continue;; esac
+        fi
+        if podman pull --retry=0 --platform=linux/arm64 "$source" && check_image "$source"; then return 0; fi
+    done
+    echo '未取得 ARM64 镜像。可指定可信的 B3_MIRROR 或运行 bash b3 import 镜像文件.tar'
+    return 1
+}
+name=b3-robot
+cmd=${1:-help}
+case "$cmd" in
+  pick-test)
+    test "$#" = 1 || { echo 'bash b3 pick-test'; exit 2; }
+    test -s "$cfg/calibration.json" || { echo '请先完成台架标定'; exit 1; }
+    test -c /dev/ttyAMA0 && test -w /dev/ttyAMA0 || { echo '检查 /dev/ttyAMA0 和 dialout 权限'; exit 1; }
+    if fuser -s /dev/ttyAMA0; then echo '请退出台架和其他串口程序'; exit 1; fi
+    export B3_APP="$app" B3_CAL="$cfg/calibration.json" PYTHONPATH="$root/src/b3_robot" OPENBLAS_NUM_THREADS=1
+    exec python3 -B -u pick_test.py;;
+  record-test|replay|video|logs)
+    export B3_APP="$app" PYTHONPATH="$root/src/b3_robot"
+    if [ "$cmd" = video ]; then
+      exec "$HOME/b3_rescue/venv/bin/python" -B -m b3_robot.review "$@"
+    fi
+    exec python3 -B -m b3_robot.review "$@";;
+  finish-demo) exec python3 -B tests/check_finish.py;;
+  race-demo) exec python3 -B tests/check_race.py;;
+  finish-init|finish-check|finish-camera|finish-inspect|danger-inspect|race-init|race-snap|race-check|race-camera|race-inspect)
+    exec "$HOME/b3_rescue/venv/bin/python" -B "$root/race_kit.py" "$@";;
+  green-demo) shift; exec "$HOME/b3_rescue/venv/bin/python" -B "$root/green_demo.py" "$@";;
+  green-samples) shift; exec "$HOME/b3_rescue/venv/bin/python" -B "$root/green_samples.py" "$@";;
+  gate-samples) shift; exec "$HOME/b3_rescue/venv/bin/python" -B "$root/gate_samples.py" "$@";;
+  gate-map) shift; exec "$HOME/b3_rescue/venv/bin/python" -B "$root/gate_samples.py" --map "$@";;
+  green-fit) shift; exec "$HOME/b3_rescue/venv/bin/python" -B "$root/green50_2d.py" "$@";;
+  camera-calibrate) shift; exec "$HOME/b3_rescue/venv/bin/python" -B "$root/camera_calibrate.py" "$@";;
+  race-floor) test "$#" = 2 || { echo 'bash b3 race-floor points.csv'; exit 2; }
+    exec "$HOME/b3_rescue/venv/bin/python" -B "$root/calibrate_floor.py" "$2";;
+  finish) "$HOME/b3_rescue/venv/bin/python" -B "$root/race_kit.py" finish-check;;
+  race) "$HOME/b3_rescue/venv/bin/python" -B "$root/race_kit.py" race-check;;
+  race-trial)
+    if [[ $# == 2 && "$2" == rush ]]; then set -- race-trial rush 2; fi
+    brake_run=
+    if [[ $# == 4 && "$2" == turn && "$4" =~ ^[0-9]{8}-[0-9]{6}-race-trial-[a-f0-9]{8}$ ]]; then
+      if [[ $# == 2 && "$2" == rush ]]; then set -- race-trial rush 2; fi
+    brake_run=$4
+      set -- race-trial turn "$3"
+    fi
+    if [[ $# == 2 && "$2" =~ ^(turn|spin)$ ]]; then set -- race-trial "$2" 30; fi
+    if [ "$#" = 2 ] && [ "$2" = opening ]; then set -- race-trial opening calibrated
+    else [[ "$#" == 3 && "$2" =~ ^(turn|spin|rush)$ ]] || {
+      echo 'bash b3 race-trial turn PWM [记录目录名] | spin PWM | rush [最长秒数] | opening'; exit 2; }; fi;;
+  race-buttons)
+    export B3_APP="$app" B3_MODE=race-buttons PYTHONPATH="$root/src/b3_robot"
+    exec python3 -B -u -m b3_robot.race_node;;
+  mission-demo) exec python3 -B tests/check_mission.py --html;;
+  visual-demo) exec python3 -B tests/check_visual.py --html;;
+  visual-shadow)
+    case "${2:-}" in 90|0) ;; *) echo 'bash b3 visual-shadow 90 | 0';exit 2;; esac
+    exec podman exec -i "$name" bash -ec 'source /ws/install/setup.bash; exec python3 -u -m b3_robot.visual_nav /ws/floor.json "$1"' shadow "$2";;
+  motion-demo) exec python3 -B tests/check_motion.py;;
+  motion)
+    case "${2:-}" in
+      imu|straight|left|right|uturn|bump) move=$2;;
+      *) echo 'bash b3 motion imu | straight | left | right | uturn | bump';exit 2;;
+    esac;;
+  heading-axis) exec python3 -B src/b3_robot/b3_robot/heading.py --axes;;
+  encoders)
+    exec podman exec -it "$name" bash -ec 'source /ws/install/setup.bash
+      test "$B3_MODE" = readonly || { echo "请在另一个终端运行 bash b3 readonly"; exit 1; }
+      exec python3 -u /ws/src/b3_robot/b3_robot/encoder_check.py';;
+  range-test)
+    export OPENBLAS_NUM_THREADS=1
+    exec "$HOME/b3_rescue/venv/bin/python" -B "$root/vision.py" "$@";;
+  vision)
+    [[ $# -le 2 && ${2:-90} =~ ^(20|50|90|scan|gate)$ ]] || { echo 'bash b3 vision [20|50|90|scan|gate]'; exit 2; }
+    export B3_PILE_H2=${2:-90}
+    if [[ $B3_PILE_H2 == 50 ]]; then export OPENBLAS_NUM_THREADS=1; fi
+    exec "$HOME/b3_rescue/venv/bin/python" -B "$root/vision.py";;
+  install)
+    test "$(id -u)" != 0 || { echo "以普通 pi 用户执行"; exit 1; }
+    if ! command -v podman >/dev/null || ! command -v crun >/dev/null; then
+        sudo apt-get update
+        sudo apt-get install -y podman crun uidmap passt fuse-overlayfs
+    fi
+    get_image
+    exec bash "$root/b3" build;;
+  import)
+    test -s "${2:-}" || { echo 'bash b3 import 镜像文件.tar [完整镜像名]';exit 2; }
+    podman load -i "$2"
+    check_image "${3:-$image}" || { echo '核对导入的镜像名称和平台';exit 1; }
+    exec bash "$root/b3" build;;
+  ros2) shift; exec podman exec -i "$name" bash -c 'source /ws/install/setup.bash; exec ros2 "$@"' b3 "$@";;
+  shell) exec podman exec -it "$name" bash -c 'source /ws/install/setup.bash; exec bash --norc';;
+  build|demo|readonly|control|wheels|wheels-demo|heading|heading-demo) ;;
+  *) echo 'bash b3 pick-test | camera-calibrate | range-test | green-fit | green-samples | gate-map | gate-samples | record-test | logs | replay | video | finish-demo | finish-init | danger-inspect | finish-inspect | finish-check | finish-camera | finish | race-demo | race-buttons | race-init | race-snap | green-demo | race-floor | race-inspect | race-check | race-camera | race-trial | race | install | build | heading-axis | heading-demo | heading | mission-demo | visual-demo | visual-shadow | motion-demo | motion | demo | readonly | encoders | control | wheels | wheels-demo | vision | ros2 ... | shell';exit 2;;
+esac
+if [ ! -s "$app/service.py" ] || [ ! -s "$app/static/index.html" ]; then
+    echo '请先安装 18 目录 Pi 2.3.4';exit 1
+fi
+mkdir -p "$root/.local"
+opts=(--rm --pull=never --runtime crun --userns keep-id --network host --name "$name"
+  -e HOME=/ws/.local -e ROS_DOMAIN_ID=47 -e ROS_LOCALHOST_ONLY=1
+  -e PYTHONDONTWRITEBYTECODE=1 -e B3_APP=/opt/b3 -e B3_RUNTIME=/run/b3
+  -e B3_MODE="$cmd" -v "$root:/ws" -w /ws -v "$app:/opt/b3:ro" -v "$B3_RUNTIME:/run/b3")
+if [ "$cmd" = build ]; then
+    exec podman run "${opts[@]}" "$image" bash -ec '
+      source /opt/ros/jazzy/setup.bash
+      colcon build --symlink-install --packages-select b3_robot
+      source install/setup.bash
+      python3 -c "import b3_robot.base,b3_robot.perception"
+      python3 tests/check.py
+      python3 tests/check_wheels.py
+      python3 tests/check_heading.py
+      python3 tests/check_motion.py
+      python3 tests/check_visual.py
+      python3 tests/check_mission.py
+      python3 tests/test_race_button.py
+      python3 tests/test_race_driver.py
+      python3 tests/check_race.py
+      python3 tests/test_finish_node.py
+      python3 tests/check_finish.py
+      python3 -c "import b3_robot.race_node"
+      python3 tests/test_vision.py
+      B3_RUNTIME=$(mktemp -d) bash tests/ros_smoke.sh
+      echo B3_ROS_READY'
+fi
+if [ "$cmd" = heading-demo ]; then
+    exec podman run "${opts[@]}" "$image" python3 tests/check_heading.py
+fi
+if [ "$cmd" = heading ]; then
+    axis=${2:-+Z}
+    [[ "$axis" =~ ^[+-][XYZ]$ ]] || { echo 'Expected signed axis, e.g. +Z'; exit 2; }
+    opts+=(-e B3_YAW_AXIS="$axis")
+    test -c /dev/ttyAMA0 && test -w /dev/ttyAMA0 || { echo '检查 /dev/ttyAMA0 和 dialout 权限';exit 1; }
+    if fuser -s /dev/ttyAMA0;then echo '请退出其他串口程序';exit 1;fi
+    exec podman run "${opts[@]}" --device=/dev/ttyAMA0 --group-add keep-groups "$image" python3 -u src/b3_robot/b3_robot/heading.py
+fi
+test -s install/setup.bash || { echo '请先 bash b3 install';exit 1; }
+if [ "$cmd" != demo ] && [ "$cmd" != wheels-demo ]; then
+    test -s "$cfg/calibration.json" || { echo '标定文件缺失';exit 1; }
+    test -c /dev/ttyAMA0 && test -w /dev/ttyAMA0 || { echo '检查 /dev/ttyAMA0 和 dialout 权限';exit 1; }
+    if fuser -s /dev/ttyAMA0;then echo '先退出独立上位机或占用串口的程序';exit 1;fi
+    opts+=(--device=/dev/ttyAMA0 --group-add keep-groups
+      -v "$cfg/calibration.json:/run/calibration.json:ro" -e B3_CAL=/run/calibration.json)
+fi
+if [[ "$cmd" == finish || "$cmd" == race || "$cmd" == race-trial ]]; then
+    if [ "$cmd" = race-trial ]; then opts+=(-e B3_TRIAL="$2" -e B3_VALUE="$3" -e B3_BRAKE_RUN="$brake_run"); fi
+    exec podman run "${opts[@]}" "$image" bash -ec 'source /ws/install/setup.bash; exec python3 -u -m b3_robot.race_node'
+fi
+if [ "$cmd" = motion ]; then
+    if [ "$move" != imu ]; then
+    echo "实车 $move，直行约 0.7 秒、原地转向或越障最高 70%，校零后自动启动。请清空场地，脱开外接线，准备断动力。"
+    read -r -p "输入 MOVE $move 确认本次动作 " answer
+    [ "$answer" = "MOVE $move" ] || exit 1
+    fi
+    exec podman run "${opts[@]}" -e B3_MOVE="$move" "$image" python3 -u src/b3_robot/b3_robot/motion.py
+fi
+if [ "$cmd" = wheels ] || [ "$cmd" = wheels-demo ]; then
+    if [ "$cmd" = wheels ]; then
+        read -r -p '两轮架空、车身固定、手离开轮子。左右轮各正反转一次，12% PWM，250 ms。输入 WHEELS 开始 ' answer
+        [ "$answer" = WHEELS ] || exit 1
+    fi
+    exec podman run "${opts[@]}" "$image" bash -ec 'source /ws/install/setup.bash; exec python3 -u -m b3_robot.wheel_test'
+fi
+if [ "$cmd" = control ]; then
+    read -r -p '架空车轮，确认前门与云台无干涉，SW1 可停机。输入 CONTROL 启动实车控制 ' answer
+    [ "$answer" = CONTROL ] || exit 1
+fi
+exec podman run "${opts[@]}" "$image" bash -ec 'source /ws/install/setup.bash; exec ros2 launch b3_robot bringup.launch.py'

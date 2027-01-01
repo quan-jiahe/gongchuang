@@ -1,0 +1,21 @@
+B3 视觉测试｜与正式目录并列运行，不修改模型
+当前状态见 reports/vision/；不要把 PC 帧率、纯推理或历史记录当本次真实 USB 测试。
+这是排障用脚本，未包含训练、刷写、运动控制或 Pi 原模型。避免同时开预览、后台视觉服务或串口服务。相机占用就退出，不杀进程。
+从受信任的本机树莓派终端核对主机指纹；SSH 报变更时不要绕过检查。仅在本人的 Pi 5 上解压到新的空目录，保留 ~/b3_rescue/vision_final 原件。使用现有 ~/b3_rescue/venv 和 arm-runtime。无需以管理员身份运行。
+
+1. 确认通道和热状态
+v4l2-ctl --list-devices
+v4l2-ctl -d /dev/video0 --list-formats-ext
+fuser /dev/video0
+vcgencmd get_throttled
+vcgencmd measure_temp
+2. 无窗口无串口，基准→候选→候选→基准。只在设备空闲时使用，以实际节点替换 --camera 0：
+export OMP_WAIT_POLICY=PASSIVE
+P="$HOME/b3_rescue/venv/bin/python"
+"$P" -B pi_bench.py --camera 0 --profiles base fast fast base --frames 160
+"$P" -B pi_bench.py --camera 0 --profiles base-latest latest fast base --frames 160
+3. 若支持且驱动确认为 MJPG、640×480、60 Hz，再按相同步骤加 --codec MJPG --hz 60。--cv-threads 1 只影响本次 OpenCV，Arm 模型线程不变。实测 mode 才是实际模式。≥78 ℃ 或当前限频/欠压立即终止，冷却后再复测。
+4. 用每组实测的有效结果 fps、滚动最低帧数、P50/P95；read_begin_to_report_ms 含取帧等待、解码、处理、报文封装，received_to_report_ms 从收到图开始。两者都不含硬件曝光起点或真实串口发送。infer_only_equiv_fps 是库调用纯推理等效值，不是管线帧率。latest 只使用最新帧，skipped 为跳过帧数。甲乙保持相同镜头和场景，交换顺序并至少三组。只有 FPS 改善超越重复波动、尾延迟不变差、危险与普通物资等回放不退化时才考虑在副本应用。原程序不会自动切换，退出脚本即可回退。不能从无标注实拍声称精度提高。
+5. 如要比较实际板端准确率，在 Windows 联调目录下独立运行 ..\.venv-yolo\Scripts\python.exe -B stage_images.py --stride 16 生成仅供本人 Pi 使用的 160 张抽样包（--stride 1 是 2560 张全量）。仅通过已验证的本机到本人 Pi 的链路转移，文件名以 owner_private_ 开头，勿公开。随后在已解压的 Pi 测速目录运行：
+"$P" -B arm_validate.py owner_private_160.zip results_first.jsonl
+它测试完全相同模型和输入，记录张量、框、双队三种模式报文差异并输出每帧两组预测。未自动覆盖任何模型。图像属于历史录像，黑块严重集中在一段视频；实际赛道仍需新标注。

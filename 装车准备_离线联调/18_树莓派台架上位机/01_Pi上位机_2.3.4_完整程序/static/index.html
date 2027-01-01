@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="b3-token" content="__TOKEN__"><title>工创 B3 · 标定台</title><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<header><div class="logo" aria-hidden="true">B3</div><div><p class="brand">工创 · B3 智能救援</p><h1>树莓派标定台</h1></div>
+<div class="headstatus"><b id="mode" class="pill">离线</b><b id="link" class="pill">未握手</b><span id="version">固件 —</span></div></header>
+<div class="diagnostics"><span id="link-counts"></span><a href="/serial-diagnostics.json" download="B3-serial-diagnostics.json">下载串口诊断</a></div>
+<div class="diagnostics"><span id="uart-detail"></span></div>
+<div id="notice" class="alert" role="status">先架空车轮、卸下舵臂。SW1 改为按下停机，不再授权。</div>
+<div class="grid">
+<section class="card authorize"><div class="label"><h2>台架控制</h2><b class="pill" id="phase">—</b></div>
+<p>按住网页方向键连续运行，松开停止。点动和调角自动结束。</p>
+<div class="row"><button id="sim-key" hidden>模拟 SW1 (PD3) 松开</button></div>
+<button id="stop" class="stop">■ 全部停止 · Esc</button>
+<p class="foot">SW1（PD3）按下撤输出；松开不续动。丢失操作心跳约 150 ms 撤输出。不能代替硬件断电。</p></section>
+<section class="card drive"><div class="label"><h2>车轮测试</h2><span id="pwm-note">现场起转 10% · 两轮 + 前进</span></div>
+<div class="inputs"><label>占空比 <input id="pwm" type="number" min="4" max="20" step="1" value="10"> %</label><label>点动 <input id="interval" type="number" min="50" max="250" step="1" value="150"> ms</label></div>
+<div class="driving"><div><h3>单轮 · 按住连续</h3><div class="pair"><button data-wheel="left:positive">左轮 +</button><button data-wheel="left:negative">左轮 −</button><button data-wheel="right:positive">右轮 +</button><button data-wheel="right:negative">右轮 −</button></div><h3>单轮 · 点击点动</h3><div class="pair"><button data-jog="left:positive">左轮 +</button><button data-jog="left:negative">左轮 −</button><button data-jog="right:positive">右轮 +</button><button data-jog="right:negative">右轮 −</button></div><p class="foot">± 表示 PH 高/低。换向前先等车轮完全停稳。</p></div>
+<div><h3>整车方向（按住）</h3><div class="dpad"><span></span><button data-drive="forward" aria-label="前进">▲</button><span></span><button data-drive="left" aria-label="左转">◀</button><button data-drive="back" aria-label="后退">▼</button><button data-drive="right" aria-label="右转">▶</button></div><p class="foot">前进 / 后退 / 原地左转 / 原地右转</p></div></div>
+<div id="last-run" class="last">还没有动作记录</div><div class="row"><button id="mark">记这次起转</button><a href="/starts.csv" download>下载起转 CSV</a></div></section>
+<section class="card telemetry"><div class="label"><h2>编码器</h2><a href="/telemetry.csv" download>下载遥测 CSV</a></div>
+<table><thead><tr><th>轮</th><th>原始</th><th>本次 Δ</th><th>计数/秒</th><th>转/分钟</th></tr></thead>
+<tbody><tr><th>左</th><td id="raw0">—</td><td id="delta0">—</td><td id="rate0">—</td><td id="rpm0">—</td></tr><tr><th>右</th><td id="raw1">—</td><td id="delta1">—</td><td id="rate1">—</td><td id="rpm1">—</td></tr></tbody></table>
+<p class="foot">左右轮分别先 + 再 −，每次停稳再换向。Δ 为本次指令期间的有符号增量。</p>
+<div class="last" id="trial0"></div><div class="last" id="trial1"></div>
+<p class="foot" id="enc-note">未填写整轮实测计数前，不显示 RPM。</p></section>
+<section class="card servo"><div class="label"><h2>舵机角度测试</h2><span>50 Hz · 一次一路</span></div>
+<p class="foot">先卸臂。首次从 1500 µs 起步，可能突然回中。输入角度后点一次定位，Esc 或 SW1 停止。结束后撤 PWM。</p>
+<div class="servo-part" id="gate"><h3>H1 前门 · 120° 放平 — 210° 全开</h3><p class="foot servo-config"></p>
+<div class="values">上次目标 <strong class="servo-set">—</strong><span>实测 <b>无角度反馈</b></span></div>
+<div class="ref">等待板端参考脉宽</div>
+<div class="row"><button data-center="gate">卸臂试中位 1500 µs</button><button data-delta="-5">−5°</button><button data-delta="5">+5°</button></div>
+<div class="row"><label>目标角 ° <input class="deg" inputmode="decimal" type="number" step=".1" min="120" max="210" placeholder="120–210"></label><button data-servo="gate">直接定位</button><button class="servo-stop">停止</button></div><div class="feedback" role="status"></div></div>
+<div class="servo-part" id="gimbal"><h3>H2 云台 · MG90S · 0° 低头看框 / 90° 正前方</h3><p class="foot servo-config"></p>
+<div class="values">上次目标 <strong class="servo-set">—</strong><span>实测 <b>无角度反馈</b></span></div>
+<div class="ref">等待板端参考脉宽</div>
+<div class="row"><button data-center="gimbal">卸臂试中位 1500 µs</button><button data-delta="-5">−5°</button><button data-delta="5">+5°</button></div>
+<div class="row"><label>目标角 ° <input class="deg" inputmode="decimal" type="number" step=".1" placeholder="95"></label><button data-servo="gimbal">直接定位</button><button class="servo-stop">停止</button></div><div class="feedback" role="status"></div></div>
+<p class="foot">±5° 用于微调。铭牌范围不是机械安全范围，禁止带机构试探端点。MG90S 未标定前为估算值。</p></section>
+<section class="card vision"><div class="label"><h2>摄像头</h2><span id="video-meta">—</span></div><div class="video">
+<img id="camera" hidden alt="B3 前视画面"><div id="video-empty">未收到可用画面</div></div>
+<div class="foot"><span>本机画面，不上传</span><span id="video-age">采样龄 —</span></div></section>
+<section class="card imu"><div class="label"><h2>陀螺仪</h2><span id="gyro-age">采样龄 —</span></div>
+<div class="gyro-values"><div>X <strong id="gx">—</strong></div><div>Y <strong id="gy">—</strong></div><div>Z <strong id="gz">—</strong></div></div><p class="foot">ICM-45686 三轴原始角速度 · °/s；不是航向角。</p></section>
+</div><footer>工作台工具 · 串口握手与实测反馈分开 · 不参与比赛控制</footer>
+</main><script src="/app.js" defer></script></body></html>

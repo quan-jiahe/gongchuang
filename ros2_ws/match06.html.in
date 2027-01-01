@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>B3 · 全场对抗复盘</title>
+<style>
+body{max-width:1050px;margin:20px auto;background:#0b1421;color:#e9f1fb;font:15px system-ui;padding:0 15px}main{display:grid;grid-template-columns:1.4fr 1fr;gap:18px}
+header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:10px}article,footer{background:#122235;border:1px solid #26384a;border-radius:15px;padding:15px}canvas{width:100%;display:block}button,select{color:inherit;font:inherit;background:#233850;border:none;padding:8px 12px;border-radius:6px;cursor:pointer}button.active,#toggle{color:#0b1421;background:#71e6c6}h2{margin:10px 0}small,p{color:#a0b8cb}b{color:#71e6c6}#list{display:grid;gap:5px}#list button{display:grid;grid-template-columns:1fr 1fr 1.2fr;text-align:left;font-size:14px}
+footer{margin-top:12px;flex-wrap:wrap}input{flex:1}#score{font-size:26px} @media(max-width:700px){main{display:block}header{flex-wrap:wrap}}
+</style>
+<header><h2>B3　/　Demo 06 　全场对抗</h2><select id="mode"><option>本轮策略</option><option>沙盘基线</option></select></header>
+<main><article><canvas id="court" width="840" height="840"></canvas>
+<small>绿块 · 普通物资　黑块 · 核心物资　橙块 · 伤员　浅蓝 · 危险块</small></article>
+<article><section><b id="label"></b><strong id="score"></strong></section>
+<p id="state"></p><div id="list"></div><p id="note"></p><div id="events" style="max-height:110px;overflow:auto;display:flex;gap:5px;flex-wrap:wrap"></div>
+<small>比分顺序为我方 / 对手。带白色描边为我车，黄色圈标出当前目标。每 0.2 秒记录一次 MuJoCo 位姿，按原沙盘裁判结果统计。点击场次切换。</small></article></main>
+<footer><button id="toggle">暂停</button><input type="range" min="0" id="seek"><output id="time"></output><select id="rate"><option value="1">1×</option><option value="4" selected>4×</option><option value="12">12×</option></select></footer>
+<script>
+const data=/*DATA*/, $=id=>document.getElementById(id),g=$('court').getContext('2d')
+const reasons={first_trip:'首趟违规',danger_zone:'危险块违规',time:'时间到',stationary:'停滞',loss_of_control:'失控',danger_out:'危险块出界',mixed_casualty:'混运',cleared:'清场',overload:'超载'}
+const names={EXIT:'出发越障',SEARCH:'搜索',ROUTE:'规划接近',SCOOP:'收拢',CLOSE:'关门',EXTRACT:'退离密集区',PUSH:'推送',BACK:'退开重试',BASE:'基线策略'}
+let r,f,i,play,acc=0
+function paint(){
+ const [t,x,y,a,u,v,b,s,j,l,h,items]=f[i],last=i===f.length-1
+ g.setTransform(268,0,0,-268,420,420)
+ function rect(x,y,w,h,c){g.fillStyle=c;g.fillRect(x-w/2,y-h/2,w,h)}
+ rect(0,0,3.1,3.1,'#63788b');rect(0,0,3,3,'#dee7e9')
+ for(let n=-5;n<=5;n++){rect(n*.25,0,.003,3,'#c0cfd4');rect(0,n*.25,3,.003,'#c0cfd4')}
+ for(const m of [-1,1]){
+ rect(0,m*1.32,.66,.36,'#9c74bb');rect(0,m*1.32,.6,.30,m>0?'#e36a72':'#4c88d7');rect(0,m*1.32,.02,.3,'#243345')
+ for(const n of [-1,1]){
+ rect(n*1.35,m*1.35,.3,.3,'#d985bc')
+ for(const q of [.9,1.01,1.12]){rect(n*q,m*1.35,.06,.30,'#a29381');rect(n*1.35,m*q,.30,.06,'#a29381')}
+ }}
+ g.beginPath();f.slice(Math.max(0,i-100),i+1).forEach(row=>g.lineTo(row[1],row[2]));g.lineWidth=.011;g.strokeStyle='#285771';g.stroke()
+ function car(x,y,a,red,own){g.save();g.translate(x,y);g.rotate(a);rect(-.03,0,.23,.22,red?'#b22742':'#2458ac');g.strokeStyle=own?'white':'#253343';g.lineWidth=.012;g.strokeRect(-.145,-.11,.23,.22);for(const m of [-1,1])rect(.11,m*.1,.09,.02,'#374554');rect(.145,0,.01,.2,'#d98313');rect(.035,0,.05,.04,'white');g.restore()}
+ car(x,y,a,r.team==='red',true);car(u,v,b,r.team!=='red',false)
+ items.forEach(([x,y],k)=>{rect(x,y,k>=8&&k<12?.08:.04,.04,k<8?'#05934a':k<12?'#ff8421':k<16?'#00bdef':'#15181f');if(k===j){g.beginPath();g.arc(x,y,.06,0,7);g.strokeStyle='#ffbe16';g.stroke()}})
+ $('seek').value=i;$('score').textContent=last?r.score+' / '+r.other:l+' / '+h
+ $('state').textContent=(last?reasons[r.reason]||r.reason:names[s])+'　·　种子 '+r.seed
+ $('time').textContent=t.toFixed(1)+' / '+r.elapsed+' s'
+ $('toggle').textContent=play?'暂停':last?'重播':'继续'
+}
+function load(k){[r,f]=data[$('mode').selectedIndex][k];i=0;play=true;$('seek').max=f.length-1;$('label').textContent=(r.team==='red'?'红':'蓝')+'队 · '+r.spawn+' 号出发区'
+ $('note').textContent='减速带接触 '+r.bump_steps+' 帧　危险块接触 '+r.danger_steps+' 帧　对手接触 '+r.contact_steps+' 帧（20 Hz）'
+ $('events').replaceChildren()
+ const tags={delivered_green:'普通物资',delivered_black:'核心物资',delivered_orange:'伤员',enemy_zone:'进入对方区',gift:'对方区域得分'}
+ for(const [sec,ev,pts] of r.events){
+ let btn=document.createElement('button');btn.style.fontSize='12px';btn.textContent=sec+'s '+(tags[ev]||reasons[ev]||ev)+(pts>0?' +'+pts:pts||'');btn.onclick=()=>{i=Math.max(0,f.findIndex(v=>v[0]>=sec-2));play=true;paint()};$('events').append(btn)}
+ Array.from($('list').children).forEach((b,n)=>b.className=k===n?'active':'');paint()}
+$('mode').onchange=()=>{const a=data[$('mode').selectedIndex];$('list').replaceChildren();a.forEach(([r],k)=>{let b=document.createElement('button');b.innerHTML='<span>'+(r.team==='red'?'红':'蓝')+'队 · '+r.spawn+'</span><span>'+r.score+' / '+r.other+'</span><span>'+(reasons[r.reason]||r.reason)+'</span>';b.onclick=()=>load(k);$('list').append(b)});load(a.findIndex(([r])=>r.score===Math.max(...a.map(([v])=>v.score))))}
+$('toggle').onclick=()=>{if(i===f.length-1)i=0;play=!play;paint()};$('seek').oninput=()=>{play=false;i=+$('seek').value;paint()}
+$('mode').onchange();setInterval(()=>{if(play){acc+=25*+$('rate').value;if(acc>=200){i=Math.min(f.length-1,i+Math.floor(acc/200));acc%=200;if(i===f.length-1)play=false;paint()}}},25)
+</script></html>

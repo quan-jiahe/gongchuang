@@ -1,0 +1,608 @@
+[
+  [
+    {
+      "team": "red",
+      "spawn": 4,
+      "seed": 691948,
+      "baseline": false,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 1.65,
+      "bump_steps": 25,
+      "rival_travel": 2.171,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "EXIT": 34,
+        "SEARCH": 3566
+      },
+      "events": [
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "red",
+      "spawn": 3,
+      "seed": 367241,
+      "baseline": false,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 1.55,
+      "bump_steps": 20,
+      "rival_travel": 2.134,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "EXIT": 32,
+        "SEARCH": 3553,
+        "BACK": 15
+      },
+      "events": [
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "red",
+      "spawn": 2,
+      "seed": 139858,
+      "baseline": false,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 30,
+      "other": 0,
+      "first_ok": true,
+      "exit_s": 2.2,
+      "bump_steps": 34,
+      "rival_travel": 1.935,
+      "danger_steps": 0,
+      "contact_steps": 27,
+      "states": {
+        "EXIT": 45,
+        "SEARCH": 846,
+        "BACK": 225,
+        "ROUTE": 622,
+        "SCOOP": 343,
+        "CLOSE": 98,
+        "EXTRACT": 211,
+        "PUSH": 1210
+      },
+      "events": [
+        [
+          42.25,
+          "delivered_green",
+          5
+        ],
+        [
+          63.05,
+          "delivered_black",
+          10
+        ],
+        [
+          170.75,
+          "delivered_orange",
+          15
+        ],
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "red",
+      "spawn": 1,
+      "seed": 476170,
+      "baseline": false,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 1.5,
+      "bump_steps": 20,
+      "rival_travel": 2.066,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "EXIT": 31,
+        "SEARCH": 3523,
+        "ROUTE": 46
+      },
+      "events": [
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 3,
+      "seed": 699976,
+      "baseline": false,
+      "elapsed": 46.6,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 5,
+      "first_ok": false,
+      "exit_s": 1.5,
+      "bump_steps": 20,
+      "rival_travel": 1.936,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "EXIT": 31,
+        "SEARCH": 377,
+        "ROUTE": 494,
+        "BACK": 30
+      },
+      "events": [
+        [
+          27.15,
+          "enemy_zone",
+          -5
+        ],
+        [
+          27.45,
+          "gift",
+          0
+        ],
+        [
+          28.05,
+          "enemy_zone",
+          -5
+        ],
+        [
+          35.25,
+          "enemy_zone",
+          -5
+        ],
+        [
+          38.15,
+          "enemy_zone",
+          -5
+        ],
+        [
+          46.6,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 1,
+      "seed": 938391,
+      "baseline": false,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 0,
+      "other": 15,
+      "first_ok": true,
+      "exit_s": 1.65,
+      "bump_steps": 25,
+      "rival_travel": 2.887,
+      "danger_steps": 0,
+      "contact_steps": 62,
+      "states": {
+        "EXIT": 34,
+        "SEARCH": 498,
+        "ROUTE": 2307,
+        "SCOOP": 123,
+        "CLOSE": 35,
+        "EXTRACT": 73,
+        "PUSH": 260,
+        "BACK": 270
+      },
+      "events": [
+        [
+          54.3,
+          "gift",
+          0
+        ],
+        [
+          59.7,
+          "enemy_zone",
+          -5
+        ],
+        [
+          67.8,
+          "gift",
+          0
+        ],
+        [
+          67.8,
+          "gift",
+          0
+        ],
+        [
+          69.9,
+          "enemy_zone",
+          -5
+        ],
+        [
+          101.2,
+          "delivered_green",
+          5
+        ],
+        [
+          116.5,
+          "enemy_zone",
+          -5
+        ],
+        [
+          118.2,
+          "enemy_zone",
+          -5
+        ],
+        [
+          120.9,
+          "enemy_zone",
+          -5
+        ],
+        [
+          135.45,
+          "enemy_zone",
+          -5
+        ],
+        [
+          136.8,
+          "enemy_zone",
+          -5
+        ],
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 2,
+      "seed": 188446,
+      "baseline": false,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 35,
+      "other": 0,
+      "first_ok": true,
+      "exit_s": 4.9,
+      "bump_steps": 87,
+      "rival_travel": 2.376,
+      "danger_steps": 0,
+      "contact_steps": 3,
+      "states": {
+        "EXIT": 100,
+        "SEARCH": 366,
+        "ROUTE": 1258,
+        "SCOOP": 340,
+        "CLOSE": 91,
+        "EXTRACT": 195,
+        "PUSH": 1010,
+        "BACK": 240
+      },
+      "events": [
+        [
+          35.75,
+          "delivered_green",
+          5
+        ],
+        [
+          74.5,
+          "delivered_orange",
+          15
+        ],
+        [
+          98.3,
+          "delivered_black",
+          10
+        ],
+        [
+          124.75,
+          "delivered_green",
+          5
+        ],
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 4,
+      "seed": 686444,
+      "baseline": false,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 45,
+      "other": 0,
+      "first_ok": true,
+      "exit_s": 1.35,
+      "bump_steps": 18,
+      "rival_travel": 2.096,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "EXIT": 28,
+        "SEARCH": 685,
+        "ROUTE": 1077,
+        "BACK": 180,
+        "SCOOP": 245,
+        "CLOSE": 70,
+        "EXTRACT": 150,
+        "PUSH": 1165
+      },
+      "events": [
+        [
+          62.8,
+          "delivered_green",
+          5
+        ],
+        [
+          75.75,
+          "delivered_orange",
+          15
+        ],
+        [
+          98.65,
+          "delivered_black",
+          10
+        ],
+        [
+          126.6,
+          "delivered_black",
+          10
+        ],
+        [
+          153.4,
+          "delivered_green",
+          5
+        ],
+        [
+          166.95,
+          "enemy_zone",
+          -5
+        ],
+        [
+          178.1,
+          "delivered_green",
+          5
+        ],
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "team": "red",
+      "spawn": 4,
+      "seed": 691948,
+      "baseline": true,
+      "elapsed": 4.8,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 2.45,
+      "bump_steps": 20,
+      "rival_travel": 1.611,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 96
+      },
+      "events": [
+        [
+          4.8,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "red",
+      "spawn": 3,
+      "seed": 367241,
+      "baseline": true,
+      "elapsed": 5.5,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 2.6,
+      "bump_steps": 26,
+      "rival_travel": 1.644,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 110
+      },
+      "events": [
+        [
+          5.5,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "red",
+      "spawn": 2,
+      "seed": 139858,
+      "baseline": true,
+      "elapsed": 6.7,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 3.7,
+      "bump_steps": 33,
+      "rival_travel": 1.942,
+      "danger_steps": 2,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 134
+      },
+      "events": [
+        [
+          6.7,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "red",
+      "spawn": 1,
+      "seed": 476170,
+      "baseline": true,
+      "elapsed": 6.85,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 3.45,
+      "bump_steps": 25,
+      "rival_travel": 1.968,
+      "danger_steps": 4,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 137
+      },
+      "events": [
+        [
+          6.85,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 3,
+      "seed": 699976,
+      "baseline": true,
+      "elapsed": 6.25,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 3.25,
+      "bump_steps": 25,
+      "rival_travel": 1.854,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 125
+      },
+      "events": [
+        [
+          6.25,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 1,
+      "seed": 938391,
+      "baseline": true,
+      "elapsed": 4.9,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 2.55,
+      "bump_steps": 20,
+      "rival_travel": 1.67,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 98
+      },
+      "events": [
+        [
+          4.9,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 2,
+      "seed": 188446,
+      "baseline": true,
+      "elapsed": 5.0,
+      "reason": "first_trip",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 2.35,
+      "bump_steps": 20,
+      "rival_travel": 1.614,
+      "danger_steps": 0,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 100
+      },
+      "events": [
+        [
+          5.0,
+          "first_trip",
+          0
+        ]
+      ]
+    },
+    {
+      "team": "blue",
+      "spawn": 4,
+      "seed": 686444,
+      "baseline": true,
+      "elapsed": 180.0,
+      "reason": "time",
+      "score": 0,
+      "other": 0,
+      "first_ok": false,
+      "exit_s": 2.75,
+      "bump_steps": 18,
+      "rival_travel": 1.92,
+      "danger_steps": 103,
+      "contact_steps": 0,
+      "states": {
+        "BASE": 3600
+      },
+      "events": [
+        [
+          180.0,
+          "time",
+          0
+        ]
+      ]
+    }
+  ]
+]

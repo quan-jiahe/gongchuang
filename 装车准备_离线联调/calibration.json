@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "limits": {
+    "link_ms": 160,
+    "frame_ms": 200
+  },
+  "geometry_reference_only_mm": {
+    "front_wheel": 58,
+    "rear_wheel": 84,
+    "rear_track": 232,
+    "battery": [
+      107,
+      35,
+      24
+    ]
+  },
+  "measured": {
+    "left_diameter_mm": null,
+    "right_diameter_mm": null,
+    "effective_track_mm": null,
+    "left_counts_per_output_rev": null,
+    "right_counts_per_output_rev": null,
+    "left_sign": null,
+    "right_sign": null,
+    "encoder_max_count_per_s": null,
+    "stop_y_px": null,
+    "lip_y_px": null,
+    "material_side": null,
+    "inbox": null,
+    "danger_roi": null,
+    "pixel_deadband": null,
+    "max_stop_mm": null,
+    "camera_latency_p95_ms": null,
+    "full_mass_g": null,
+    "start_length_mm": null,
+    "start_width_mm": null,
+    "start_height_mm": null,
+    "start_exit_limit_ms": null
+  },
+  "review": {
+    "drive_disconnected_check": false,
+    "encoder_voltage_checked": false,
+    "zone_view_validated": false,
+    "brake_distance_verified": false,
+    "pusher_return_verified": false
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "clock": {
+    "max_age_ms": null,
+    "max_skew_ms": null,
+    "max_gap_ms": null
+  },
+  "encoders": {
+    "left_mm_per_count": null,
+    "right_mm_per_count": null,
+    "left_sign": null,
+    "right_sign": null,
+    "max_counts_per_s": null
+  },
+  "gyro": {
+    "z_bias_rad_s": null,
+    "z_sign": null,
+    "max_abs_rad_s": null
+  },
+  "gimbal_pitch": {
+    "direction": null,
+    "safe_limits_deg": null,
+    "pulse_us_at_limits": null,
+    "presets_deg": {
+      "observe": null,
+      "intake": null
+    },
+    "settle_ms": null,
+    "feedback_available": null,
+    "tolerance_deg": null
+  },
+  "front_gate": {
+    "direction": null,
+    "safe_limits_deg": null,
+    "pulse_us_at_limits": null,
+    "presets_deg": {
+      "open": null,
+      "closed": null
+    },
+    "settle_ms": null,
+    "feedback_available": null,
+    "tolerance_deg": null
+  },
+  "camera": {
+    "width": null,
+    "height": null,
+    "profiles": {
+      "observe": {
+        "valid_roi_px": null,
+        "pixel_to_local_ground_h": null
+      },
+      "intake": {
+        "valid_roi_px": null,
+        "pixel_to_local_ground_h": null,
+        "pocket_roi_px": null,
+        "sweep_roi_px": null
+      }
+    },
+    "min_confidence": null,
+    "stable_frames": null,
+    "max_drift_px": null
+  }
+}

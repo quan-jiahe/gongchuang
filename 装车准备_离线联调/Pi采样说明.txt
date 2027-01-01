@@ -1,0 +1,10 @@
+Pi 5 无动力采样｜不发电机命令，不训练
+1. 保留 ~/b3_rescue/vision_final 和虚拟环境不动。在电脑用项目 Python 运行 make_kit.py 按需打包，将生成的 03_Pi_只读采样.zip 复制并解压到树莓派一个新目录，进入该目录。确认相机未被预览或其他服务占用；遇占用先退出，不杀进程。
+2. 先物理断开动力，仅接 USB 相机。以下演示红队、出发区 1、首趟；--team 1 红/2 蓝，--spawn 1～4，--mode 1 单绿、2 后续、3 找区，后续采样显式加 --after-first-test。若 ~/b3_rescue/vision_final 位置不同用 --root 指定。
+
+OMP_WAIT_POLICY=PASSIVE ~/b3_rescue/venv/bin/python -B record_pi.py --team 1 --spawn 1 --seconds 20 --out sample_01.jsonl
+
+3. 采样文件名每次更换。默认无 UART。可把 sample_01.jsonl 带回 Windows 拖到 02。记录仅有类别、框和时延、原 11 字节十六进制及必要元数据；不含图像。处理时延不含曝光与 USB 驱动延迟；相机采样不能单独证明送达。
+4. 如后续已由本人独立检查并安装本包 F407 无动力诊断固件，且驱动和舵机电源物理断开，才可在命令末尾加 --diagnostic-port /dev/ttyAMA0 --driver-physically-disconnected。没有两帧有效 @ 诊断遥测时会拒绝发送。PA9 TX→GPIO15 RX、PA10 RX←GPIO14 TX，按原板 330 Ω 串接、共地、3.3 V、115200 8N1，复核实际设备映射。绝不与原 7 字节台架或 5/11 字节 Demo 混用。
+5. ! + 23 字节的大写十六进制 + LF 是只读观察报告，包含 v2、序号、图像处理时长、队色、现有 11 字节、G/B/O 数量、HOLD、CRC。@ + 15 字节的大写十六进制 + LF 为反馈。CRC16-CCITT 初值 FFFF，多字节整数小端，CRC 大端。状态位 01 超时或未收到，02 校验或帧结构，04 危险，08 语义，10 恒定无动力，20 序号，40 二次按键，80 串口错误。异常锁存直到复位。
+6. 旧载荷 ROI、危险框和左右侧只是采样默认值。确认实际位置后同步 calibration.json；没有接入真实定位、跟踪及外部送达证据前不判送达。板端安装与串口在无硬件时未验证。

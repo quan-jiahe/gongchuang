@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>绿块实拍回放 · B3</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f4;color:#172c31;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1160px;margin:auto;padding:28px 26px 44px}header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:27px;letter-spacing:-.5px;margin:0}h2{font-size:17px;margin:0 0 12px}
+small,p,.muted{color:#52676b}p{margin:6px 0 12px}.logo{color:#107563;letter-spacing:2px;font-size:12px;font-weight:700}
+section,figure{margin:0;background:white;border:1px solid #dce5e1;border-radius:12px;overflow:hidden}
+section{padding:18px 20px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 0 14px}
+.stats section{padding:12px 18px}.num{font-size:25px;font-weight:650;display:block;color:#0c6656}
+.detail{display:grid;grid-template-columns:1.65fr 1fr;gap:14px;margin-bottom:14px}
+.picture{position:relative;background:#22343c;line-height:0}.picture img{width:100%;aspect-ratio:4/3}
+.picture svg{position:absolute;inset:0;width:100%;height:100%}
+nav,figcaption{padding:12px 14px;justify-content:space-between}button,select{font:inherit;font-size:14px;background:#fff;color:#193534;border:1px solid #cedad7;padding:5px 10px;border-radius:6px;cursor:pointer}
+button:hover,select:hover{border-color:#167865}input{accent-color:#0d725f}
+.pill{padding:4px 10px;border-radius:5px;background:#e7f5ee;color:#0b6652;font-weight:600}
+.warn{background:#fff0d8;color:#8a4200}.line{justify-content:space-between}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:13px 0}
+.pair b{font-size:18px;display:block}.pair span{color:#52676b;font-size:13px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}th,td{text-align:left;padding:6px 4px;border-bottom:1px solid #e6edea}
+th{color:#536969;font-weight:500}.bar{display:flex;gap:5px;margin:10px 0 6px}.bar i{height:12px;flex:1;border-radius:3px;background:#168370}
+.bar .alert{background:#d98230}.bar .off{background:#98a9b2}.bar .picked{outline:2px solid #213c42;outline-offset:1px}
+hr{border:0;border-top:1px solid #d9e4df;margin:17px 0}
+@media(max-width:800px){.detail,.stats{grid-template-columns:1fr}main{padding:16px}.stats{gap:8px}.stats .num{font-size:21px;display:inline;margin-right:12px}}
+</style>
+<main>
+<header><div><div class="logo">B3 &nbsp; / &nbsp; VISION &nbsp; 50°</div><h1>绿块实拍回放</h1></div>
+<span class="muted">2026.12.30 &nbsp; · &nbsp; 3 批采集 &nbsp; · &nbsp; 640 × 480</span></header>
+<div class="stats">
+<section><b class="num" id="total"></b>实拍原图 / 检测帧</section>
+<section><b class="num" id="ties"></b>多块同排记录判为并列</section>
+<section><b class="num" id="compare"></b>跨照片轮廓对比顺序正确</section>
+</div>
+<div class="detail">
+<figure><nav><select id="photo" aria-label="选择实拍照片"></select>
+<div><button id="prev">← 上一张</button> <button id="next">下一张 →</button></div></nav>
+<div class="picture"><img id="camera" alt="相机采集原图"><svg viewBox="0 0 640 480" id="layer"></svg></div>
+<figcaption class="line"><span id="count"></span><label><input type="checkbox" id="overlay" checked> 显示检测框与底边点</label></figcaption></figure>
+<section>
+<div class="line"><b id="tag"></b><span id="state" class="pill"></span></div>
+<div class="pair"><div><span>前向真值</span><b id="truth"></b></div><div><span>50° 距离分档</span><b id="band"></b></div></div>
+<div id="note" class="muted"></div><hr>
+<h2>原图对应的检测框</h2>
+<table><thead><tr><th>类别</th><th>置信度</th><th>框高</th><th>底边行</th><th>组号</th></tr></thead><tbody id="boxes"></tbody></table>
+<hr><b>该组 7 帧记录</b><div class="bar" id="bar"></div><div id="results"></div>
+<small>深色外框标出实际保存的照片。其余帧仅有检测记录。</small>
+</section></div>
+<section><h2>怎样理解这些数据</h2>
+<p id="summary"></p><p id="summary2"></p>
+<p id="summary3"></p>
+<p>原图保留原始像素。绿线是存档中的绿块框，红色虚线是危险块框，黄色圆点为重新提取的绿块底边中点。近、中、远的核对口径分别为已测的 15–30 cm、35 cm 和 40–80 cm。分档阈值使用过本批数据。</p>
+<p>三批照片都在 50° 静态拍摄。没有前后错开的同框样本，也没有转动云台的视频。不同深度的排序只在同一批次内跨照片比较，未使用 V 框。原始 YOLO 框来自采集记录，未重新运行模型。</p>
+</section></main>
+<script>
+const photos=__GALLERY__, stats=__STATS__;
+const el=id=>document.getElementById(id);
+const names={A:'17:44 单块',C:'18:36 多块',D:'19:16 单块'};
+const statusName={ok:'分档正确',edge:'贴边跳过',conflict:'类别冲突',danger:'仅报危险',missing:'缺少检测',split:'同排分开',edge_leak:'截边未过滤',band_error:'分档偏差'};
+const bands={near:'近',mid:'中',far:'远'}, kinds={green:'绿块',danger:'危险块'};
+const cross=stats.cross_photo_pairs, det=stats.selected_yolo_pairs, counts=stats.frame_status;
+const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+el('total').textContent=stats.photos+' / '+stats.frames;
+el('ties').textContent=stats.same_depth_frames.ok+' / '+sum(stats.same_depth_frames);
+el('compare').textContent=cross.correct+' / '+sum(cross);
+el('summary').textContent='全部 '+stats.frames+' 帧中，'+counts.ok+' 帧绿块分档正确，'+counts.edge+' 帧贴边跳过，'+counts.conflict+' 帧绿块与危险框重合，'+counts.danger+' 帧只报危险，'+counts.missing+' 帧缺少检测。危险提示保留，冲突框不进入搜索组。';
+el('summary2').textContent='跨照片对比用了 '+stats.contours+' 个完整绿色轮廓，'+cross.correct+' 对顺序正确，'+cross.tie+' 对并列，'+(cross.reversed||0)+' 对反排。同一块可参与多次比较。';
+el('summary3').textContent='仅使用这些照片里通过筛选的 YOLO 绿框时，可比 '+sum(det)+' 对，其中 '+det.correct+' 对顺序正确，'+(det.tie||0)+' 对并列，'+(det.reversed||0)+' 对反排。两种统计不能合并。';
+photos.forEach((p,i)=>el('photo').add(new Option(names[p.pack]+'  ·  '+p.tag+'  ·  '+p.truth+' cm',i)));
+function show(i){
+  i=(i+photos.length)%photos.length;
+  const p=photos[i],f=p.frame,o=f.order;
+  el('photo').selectedIndex=i;
+  el('camera').src='data:image/png;base64,'+p.png;
+  el('tag').textContent=names[p.pack]+' / '+p.tag;
+  el('count').textContent='照片 '+(i+1)+' / '+photos.length+'　·　第 '+(p.pick+1)+' 帧';
+  el('state').textContent=statusName[f.status];
+  el('state').className='pill'+(f.status==='ok'?'':' warn');
+  el('truth').textContent=p.truth+' cm';
+  el('band').textContent=o.items.length?Array.from(new Set(o.items.map(q=>bands[q.band]))).join('、'):'暂不判断';
+  const hint=o.items.length?f.scan.items[0]?.size_hint:null;
+  el('note').textContent=f.status==='conflict'?'两个类别命中同一位置，保留危险提示。':f.status==='edge'?'物块轮廓超出画面，无法可靠定位。':
+  p.pack==='C'?'同一排 '+p.points.length+' 块，扫描分组为 '+f.scan.items.map(q=>q.rank).join('、')+'。':
+  '扫描模式只按大小提示'+(hint?'为「'+bands[hint]+'」。':'，这张图暂不判远近。');
+  const marks=[], rows=[];
+  f.boxes.forEach((b,j)=>{
+    const [x,t,r,y]=b.xyxy, alarm=b.kind==='danger';
+    const q=o.items.find(q=>q.box_index===j);
+    marks.push('<rect x="'+x+'" y="'+t+'" width="'+(r-x)+'" height="'+(y-t)+'" fill="none" stroke-width="2" stroke="'+(alarm?'#ff5047':'#48fa9d')+'" stroke-dasharray="'+(alarm?'4 3':'none')+'"/>');
+    rows.push('<tr><td>'+kinds[b.kind]+'</td><td>'+b.confidence.toFixed(2)+'</td><td>'+(y-t).toFixed(1)+'</td><td>'+y.toFixed(1)+'</td><td>'+(q&&o.items.length>1?q.rank:'—')+'</td></tr>');
+  });
+  p.points.forEach(([x,y])=>marks.push('<circle cx="'+x+'" cy="'+y+'" r="3" stroke="#182d33" fill="#ffe278"/>'));
+  el('layer').innerHTML=marks.join('');
+  el('boxes').innerHTML=rows.join('');
+  el('bar').innerHTML=p.states.map((k,j)=>'<i title="'+statusName[k]+'" class="'+(k==='ok'?'':k==='edge'?'off':'alert')+(j===p.pick?' picked':'')+'"></i>').join('');
+  el('results').textContent=Object.entries(p.counts).map(([k,n])=>statusName[k]+' '+n).join('　');
+}
+el('photo').onchange=e=>show(+e.target.value);
+el('prev').onclick=()=>show(el('photo').selectedIndex-1);
+el('next').onclick=()=>show(el('photo').selectedIndex+1);
+el('overlay').onchange=e=>el('layer').style.display=e.target.checked?'':'none';
+show(photos.findIndex(p=>p.tag==='ROW03'));
+</script></html>

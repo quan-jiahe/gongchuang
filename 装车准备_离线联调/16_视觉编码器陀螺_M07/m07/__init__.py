@@ -1,0 +1,1 @@
+"""M07 bench. No serial, no motor or simulation backend."""

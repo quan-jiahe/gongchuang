@@ -1,0 +1,2 @@
+{"now_ns":0,"vision":{"t_ns":0,"width":20,"height":20,"boxes":[],"fork_visible":null},"encoders":{"t_ns":0,"left_count":0,"right_count":0},"gyro":{"t_ns":0,"z_rad_s":0},"start":false,"stop":false}
+{"now_ns":50000000,"vision":{"t_ns":50000000,"width":20,"height":20,"boxes":[],"fork_visible":null},"encoders":{"t_ns":50000000,"left_count":1,"right_count":1},"gyro":{"t_ns":50000000,"z_rad_s":0},"start":true,"stop":false}

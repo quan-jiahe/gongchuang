@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B3 · 行车回放</title>
+<style>
+*{box-sizing:border-box}body{background:#0b131d;color:#e8f0fa;font:15px/1.5 system-ui,sans-serif;margin:0 auto;padding:24px;max-width:1210px}
+h1{font-size:24px;margin:0 0 6px}header,.buttons,.row{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}small,#info,#source{color:#99afc7}header{margin-bottom:14px}b{color:#64e4ca}main{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(290px,1fr);gap:18px}
+section,aside{background:#121f2d;border:1px solid #2a3c50;border-radius:14px;padding:16px;min-width:0}canvas{display:block;width:100%;aspect-ratio:4/3;background:#050a10;border-radius:8px}button,select{background:#20364b;color:inherit;border:1px solid #385069;border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer}button:hover{border-color:#66e1ce}#play{background:#57dec3;color:#07241e;font-weight:700}
+input{accent-color:#63e2c6}#seek{width:100%;margin:15px 0}#source{font-size:13px;overflow-wrap:anywhere;min-height:22px;margin:6px 0 0}.row{padding:8px 0;border-bottom:1px solid #283b50;color:#aabdd0}.row strong{font:15px monospace;color:#f1f6ff;overflow-wrap:anywhere;text-align:right;max-width:72%}#events{overflow-y:auto;height:215px;margin-top:8px}#events button{display:block;width:100%;font:14px monospace;text-align:left;background:transparent;border:none;white-space:normal;overflow-wrap:anywhere}#events button:hover,#events .on{background:#254158;color:#86edd9}
+#banner{margin:12px 0;padding:8px 12px;background:#192d3d;border-radius:7px;color:#a9c2d8}.bad{color:#ffb785!important}#label{font:bold 20px monospace}.buttons{justify-content:flex-start}label{white-space:nowrap}#clock{margin-left:auto;font:15px monospace}#metrics{font-variant-numeric:tabular-nums}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px monospace}
+@media(max-width:820px){body{padding:10px}main{grid-template-columns:1fr}section,aside{padding:11px}}
+</style>
+<header><div><h1><b>B3</b>　行车回放</h1><small id="info"></small></div><span id="label"></span></header>
+<main><section>
+<canvas id="screen" width="640" height="480"></canvas><div id="source"></div>
+<input type="range" id="seek" min="0" step="0.001" value="0" aria-label="回放进度">
+<div class="buttons"><button id="prev">上一帧</button><button id="play">播放</button><button id="next">下一帧</button>
+<select id="speed" aria-label="速度"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select> 倍
+<span id="clock"></span></div>
+<div id="banner"></div>
+<div class="buttons"><label><input id="marks" type="checkbox" checked> 检测框与危险候选</label>
+<label><input id="lock" type="checkbox"> 锁定控制使用帧</label></div>
+<p><small>空格播放或暂停，左右键逐帧。橙色虚线为危险候选。相机画面按采集时间排列，锁定后显示当次控制使用的画面。PWM 为指令值，编码器仅供排查。</small></p>
+</section><aside>
+<b>底盘与任务</b><div id="metrics"></div>
+<p><b>事件定位</b>　<small>点击跳到事件</small></p><div id="events"></div>
+<details><summary>当前采样详情</summary><pre id="raw"></pre></details>
+</aside></main>
+<script id="data" type="application/json">__B3_LOG__</script>
+<script>
+const el=id=>document.getElementById(id), data=JSON.parse(el("data").textContent);
+const {ticks,frames,events,duration}=data, byId=new Map(frames.map(f=>[f.id,f])), seek=el('seek'), ctx=el('screen').getContext('2d');
+const num=(v,d=1)=>v==null?'—':Number(v).toFixed(d);
+const near=(list,t)=>{let l=0,h=list.length;while(l<h){let m=(l+h)>>1;if((list[m].t??list[m][0])<=t+.0001)l=m+1;else h=m}return l-1};
+el('info').textContent=data.name+'  ·  '+frames.length+' 帧  ·  '+ticks.length+' 次控制采样';
+seek.max=duration.toFixed(3);
+el('banner').textContent='结束标记 '+data.end+'　丢记录 '+(data.dropped??'未知')+'　相机丢帧 '+(data.cam.dropped??'未知')+'　缺文件 '+data.missing+'　缺控制关联帧 '+data.unused_links+'　损坏行 '+data.invalid;
+if(data.invalid||data.missing||data.unused_links||data.dropped||data.cam.dropped||data.cam.issue||!frames.length||data.dropped==null)el('banner').className='bad';
+let playing=false,t=0,prev=0,selected='',lastEvent=-1,cur=-1;
+const nodes=events.map(([s,n,r])=>{let b=document.createElement('button');b.textContent=num(s,2)+' s　'+n+'  '+r;b.onclick=()=>jump(s);el('events').append(b);return b});
+function blank(reason){ctx.fillStyle='#050b12';ctx.fillRect(0,0,640,480);ctx.font='18px sans-serif';ctx.fillStyle='#b9cbdf';ctx.fillText(reason,26,240)}
+function show(f){
+ const key=f?.id+':'+el('marks').checked;if(key===selected)return;selected=key;
+ if(!f){blank('本时刻没有对应画面');return}
+ let im=new Image();
+ im.onload=()=>{if(selected!==key)return;ctx.drawImage(im,0,0,640,480);
+ if(!el('marks').checked)return;
+ const rect=(text,[x,y,r,b],c,dashed)=>{ctx.strokeStyle=c;ctx.lineWidth=2;ctx.setLineDash(dashed?[6,4]:[]);ctx.strokeRect(x,y,r-x,b-y);
+ ctx.fillStyle='#04101c';ctx.font='bold 14px monospace';ctx.fillRect(x,Math.max(y-19,0),ctx.measureText(text).width+6,19);
+ ctx.fillStyle=c;ctx.fillText(text,x+3,Math.max(y-5,15))};
+ for(let [k,p,xy] of f.boxes)rect(k+' '+p,xy,k==='danger'?'#ff657b':'#71ffb3',false);
+ for(let [k,xy] of f.flags)rect('risk '+k,xy,'#ffb653',true);
+ const guide=f.guide;
+ if(guide?.aim){
+   const [x,y]=guide.aim;
+   ctx.setLineDash([]);ctx.lineWidth=3;ctx.strokeStyle='#ff5544';ctx.beginPath();
+   ctx.moveTo(x-12,y);ctx.lineTo(x+12,y);ctx.moveTo(x,y-12);ctx.lineTo(x,y+12);ctx.stroke();
+   ctx.strokeStyle='#ffdb40';ctx.beginPath();ctx.moveTo(...guide.tip);ctx.lineTo(x,y);ctx.stroke()
+ }};
+ im.onerror=()=>{if(selected===key)blank('画面文件不完整')};im.src='frames/'+encodeURIComponent(f.file)
+}
+function paint(){
+ seek.value=t;el('clock').textContent=num(t,2)+' / '+num(duration,2)+' s';
+ let i=near(ticks,t),d=ticks[i];if(d&&t-d.t>.35)d=null;
+ const lock=el('lock').checked;let f=lock?byId.get(d?.id):frames[near(frames,t)];
+ if(!lock&&f&&t-f.t>.35)f=null;
+ show(f);
+ el('source').textContent=f?num(f.t,3)+' s · '+f.file+' · 姿态 '+(f.pose?.join('° / ')??'—')+' · 框内 '+(f.pocket??'—'):'画面缺失或未关联';
+ if(cur!==i||!d){cur=d?i:-2;el('label').textContent=d?[d.team,d.state,d.risk].filter(Boolean).join(' · '):'无新采样';
+ el('metrics').replaceChildren();
+ if(d)for(let [a,b] of [
+ ['左右 PWM',d.pwm[0]!=null?d.pwm.join(' / ')+' %':'—'],['控制指令',d.cmd],['航向 / Z 角速度',num(d.yaw)+'° / '+num(d.rate)+'°/s'],
+ ['加速度 g',d.imu.map(v=>num(v,3)).join('  ')],['左右编码器',d.pick?'未用于控制':d.enc.join(' / ')],['最近完成 H1 / H2',d.servos.map(v=>v==null?'—':v+'°').join(' / ')],
+ ['画面龄 / 串口往返',num(d.age)+' / '+num(d.rtt)+' ms'],
+ ...(d.pick?[
+ ['偏差 / 底边 px',num(d.pick.dx)+' / '+num(d.pick.bottom)],
+ ['绿色像素 / 倾角',num(d.pick.green_px,0)+' / '+num(d.pick.tilt_deg,2)+'°'],
+ ['近场绿框去重',d.pick.duplicate_green==null?'—':'忽略子框 #'+(d.pick.duplicate_green+1)],
+ ['分离 / 选叉',d.pick.fork||d.pick.layout||'—'],
+ ['瞄准点 / 缝偏差',num(d.pick.aim_x,0)+','+num(d.pick.aim_y,0)+' / '+num(d.pick.seam_dx,0)],
+ ['判断',d.pick.tool_block||d.pick.veto||d.pick.reason||'—'],['剩余秒数',num(d.pick.remaining_s,1)],['动作 / 重试',d.pick.steps+' / '+d.pick.retries]
+ ]:[['目标 / 趟数 / 估分',[d.kind,d.trips,d.score].map(v=>v??'—').join(' / ')]])]){
+ let row=document.createElement('div'),v=document.createElement('strong');row.className='row';v.textContent=b;row.append(a,v);el('metrics').append(row)}
+ el('raw').textContent=JSON.stringify(d??{},null,2)}
+ let e=near(events,t);if(e!==lastEvent){nodes[lastEvent]?.classList.remove('on');nodes[e]?.classList.add('on');lastEvent=e;el('events').scrollTop=Math.max(0,(nodes[e]?.offsetTop??0)-(nodes[0]?.offsetTop??0)-65)}
+}
+function pause(){playing=false;el('play').textContent='播放'}
+function jump(v){pause();t=Math.min(duration,Math.max(0,v));paint()}
+function animate(now){if(!playing)return;t+=Math.max(0,now-prev)*Number(el('speed').value)/1000;prev=now;if(t>=duration){jump(duration);return}paint();requestAnimationFrame(animate)}
+el('play').onclick=()=>{if(playing)return pause();if(t>=duration)t=0;prev=performance.now();playing=true;el('play').textContent='暂停';requestAnimationFrame(animate)};
+seek.oninput=()=>jump(Number(seek.value));el('marks').onchange=el('lock').onchange=paint;
+function step(dir){const list=el('lock').checked?ticks:frames;if(!list.length)return;let i=near(list,t);if(dir>0)i++;else if(i>=0&&Math.abs(t-list[i].t)<.001)i--;jump(list[Math.min(list.length-1,Math.max(i,0))].t)}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+window.onkeydown=e=>{if(e.code==='Space'||e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();if(e.code==='Space')el('play').click();else step(e.key==='ArrowLeft'?-1:1)}};
+paint()
+</script></html>
