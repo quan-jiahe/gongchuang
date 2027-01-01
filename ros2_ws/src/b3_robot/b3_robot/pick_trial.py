@@ -1,15 +1,15 @@
-"""Autonomous green pickup using calibrated V-tip, fork arms, simultaneous dual-servo poses, and smooth visual servoing."""
+"""Clean 4-state, 3-zone foot-point pickup state machine with simultaneous dual-servo poses and zero kowtowing."""
 from .race import STOP, drive, turn
 from .poses import FLAT, OPEN, DOWN
 from .pocket_check import Tilt, gate_profile
-from .separation import PARAMS, Separation
+from .separation import PARAMS
 
-LIMITS = {  # initial, min, max
+LIMITS = {  # initial, min, max (kept compatible with pick-settings.json)
     **PARAMS,
     'turn_pwm': (26, 20, 32), 'forward_pwm': (24, 20, 32),
     'turn_s': (.12, .06, .20), 'far_s': (.18, .08, .25),
     'near_s': (.10, .06, .16), 'settle_s': (.08, .08, .50),
-    'far_tol_px': (32, 15, 45), 'near_tol_px': (40, 20, 55),
+    'far_tol_px': (32, 15, 45), 'near_tol_px': (38, 20, 55),
     'switch_y': (265, 245, 280), 'scan_deg': (60, 15, 180),
     'retry_s': (.22, .10, .35), 'timeout_s': (60, 20, 120),
     'pickup_reserve_s': (25, 0, 30)
@@ -17,6 +17,8 @@ LIMITS = {  # initial, min, max
 DEFAULTS = {k: v[0] for k, v in LIMITS.items()}
 MAX_AGE = .22
 GATE = gate_profile()
+APEX_Y = 246.0
+FORK_Y = 295.0
 
 
 def validate(cfg):
@@ -32,8 +34,29 @@ def validate(cfg):
     return cfg
 
 
+class _SplitTracker:
+    """Minimal split state kept for pick_test.py telemetry compatibility."""
+    def __init__(self):
+        self.steps = 0
+        self.wedge_used = False
+        self.wedge_pushes = 0
+        self.phase = None      # None | 'FORK_ADV' | 'FORK_SWEEP' | 'FORK_BACK' | 'V_ALIGN' | 'V_PUSH' | 'V_BACK'
+        self.side = 'right'
+        self.phase_dir = 0
+        self.start_yaw = 0.0
+        self.contact_at = None
+        self.max_bot = 0
+        self.missing = None
+
+    def reset_phase(self):
+        self.phase = None
+        self.phase_dir = 0
+        self.contact_at = None
+        self.max_bot = 0
+        self.missing = None
+
+
 class Trial:
-    # Unified dual-servo poses: move gate and gimbal simultaneously instead of waiting serially.
     poses = {
         'POSE_FAR':   (('gate', FLAT), ('gimbal', 50),   'FIND'),
         'POSE_NEAR':  (('gate', OPEN), ('gimbal', DOWN), 'TAKE'),
@@ -49,394 +72,529 @@ class Trial:
         self.cfg = validate(settings)
         self.origin, self.start = yaw, now
         self.deadline = now + self.cfg['timeout_s']
-        self.committed = False
-        self.result = self.tilt = self.target = self.lost = None
-        self.wedge_cooldown_until = 0.0
+        self.result = self.tilt = None
         self.note = ''
-        self.travel = 0.
         self.motor = STOP
         self.scan = 1
-        self.retries = self.pulses = self.stalls = 0
-        self.last = -1.
-        self.split = Separation()
-        self.layout = None
-        self.peel_reopen = False
-        self.probe = None
+        self.retries = self.pulses = 0
+        self.unjam_streak = 0
+        self.jam_hits = 0
+        self.sweep_started = 0.0
+        self.bar_clear_only = False
+        self.find_back_used = False
+        self.last = -1.0
+        self.split = _SplitTracker()
+        self.wedge_cooldown_until = 0.0
+        self.danger_since = None
+        self.lost_since = None
+        self.good = 0
+        self.jam_hits = 0
         self.tracking = False
         self.aligning = False
         self.align_dir = 0
-        self.enter('COUNTDOWN', now)
+        self.closing = False
+        self.back_next = 'TAKE'
+        self.state = 'COUNTDOWN'
+        self.entered = now
+        self.until = now + 2.0
+        self.after = now + 2.0
 
     @property
     def mode(self):
-        if self.state in ('TAKE', 'ARM') or (self.state == 'CLOSE' and not self.closing):
-            return 'RELOOK' if self.split.relook else 'NEAR'
-        return {'FIND': 'FAR', 'WEDGE': 'WEDGE', 'BACK': 'NEAR',
-                'ESCAPE_BACK': 'NEAR', 'CHECK': 'CHECK'}.get(self.state, 'WAIT')
+        return {
+            'FIND': 'FAR',
+            'TAKE': 'NEAR',
+            'ARM': 'NEAR',
+            'WEDGE': 'WEDGE',
+            'CHECK': 'CHECK',
+        }.get(self.state, 'WAIT')
 
-    def _pose_cmd(self, state, done):
-        """Emit simultaneous dual-servo command (or single servo) immediately."""
+    def _pose_cmd(self, state):
         if state in self.poses:
-            (r0, a0), (r1, a1), _ = self.poses[state]
-            if done and done(r0, a0) and done(r1, a1):
-                return None
-            return ('servos', a0, a1)
-        if state in self.servos:
-            role, angle, _ = self.servos[state]
-            if done and done(role, angle):
-                return None
-            return ('servo', role, angle)
-        return STOP
+            (_, gate_deg), (_, gimbal_deg), _ = self.poses[state]
+            return ('servos', gate_deg, gimbal_deg)
+        role, angle, _ = self.servos[state]
+        return ('servo', role, angle)
 
-    def enter(self, state, now, done=None):
-        if state in ('POSE_NEAR', 'POSE_WEDGE') and not self.committed:
-            self.deadline = max(self.deadline, now + self.cfg['pickup_reserve_s'])
-            self.committed = True
+    def _enter(self, state, now, note=None):
+        if note is not None:
+            self.note = note
         if state == 'FIND':
+            self.unjam_streak = 0
             if self.split.wedge_used:
-                self.wedge_cooldown_until = max(self.wedge_cooldown_until, now + 12.0)
-            self.split = Separation()
+                self.wedge_cooldown_until = max(self.wedge_cooldown_until, now + 3.0)
+            self.split = _SplitTracker()
             if now < self.wedge_cooldown_until:
                 self.split.wedge_used = True
-            self.target = self.layout = None
-        if state == 'WEDGE':
-            self.split.missing = None
-            self.split.reset_phase()
-        if state == 'TAKE':
-            self.target = None
-            self.split.reset_phase()
-        self.state, self.since = state, now
-        self.lost = self.probe = None
-        self.stalls = 0
-        self.rest(now)
-        # No idle settle pause before open-loop servo or reverse strokes.
-        if state in self.poses or state in self.servos or state in ('BACK', 'ESCAPE_BACK', 'ARM'):
-            self.after = now
-        else:
-            self.after = now + self.cfg['settle_s']
-        if state in self.poses or (state in self.servos and state != 'CLOSE'):
-            cmd = self._pose_cmd(state, done)
-            if cmd is not None:
-                return cmd
-        if state == 'ESCAPE_BACK':
-            return self.pulse(now, drive(-26), .50, 'ESCAPE_BACK')
-        if state == 'BACK':
-            seconds = self.cfg['retry_s'] if (self.peel_reopen or self.travel < .06) else min(self.cfg['retry_s'], self.travel)
-            self.peel_reopen = False
-            self.travel = 0.
-            self.split.retreated = True
-            return self.pulse(now, drive(-22), seconds, 'BACK_' + self.note)
-        return STOP
-
-    def rest(self, now):
-        was_moving = self.motor != STOP
-        self.tracking = False
-        self.aligning = False
-        if was_moving and min(self.motor[1:]) > 0:
-            self.travel += min(now, self.until) - self.began
+        if state == 'POSE_WEDGE':
+            self.split.wedge_pushes = 0
+        self.state = state
+        self.entered = now
         self.motor = STOP
-        if was_moving:
-            self.after = now + self.cfg['settle_s']
+        self.until = now
+        self.after = now + (0.04 if state in ('TAKE', 'FIND', 'WEDGE', 'CHECK') else 0.0)
         self.good = 0
+        self.tracking = self.aligning = False
+        self.danger_since = self.lost_since = None
+        if state in self.poses or state in self.servos:
+            return self._pose_cmd(state)
         return STOP
 
-    def finish(self, reason):
-        self.result = reason
+    def _pulse(self, now, motor, dur, note):
+        self.motor = motor
+        self.until = now + dur
+        self.note = note
+        self.pulses += 1
+        return motor
+
+    def _rest(self, now):
+        self.motor = STOP
+        self.tracking = self.aligning = False
+        self.after = now + self.cfg['settle_s']
+        return STOP
+
+    def _back(self, now, dur, note, next_state='TAKE', pwm=-26):
+        self.split.reset_phase()
+        self.back_next = next_state
+        self.state = 'BACK'
+        self.entered = now
+        self.tracking = self.aligning = False
+        return self._pulse(now, drive(pwm), dur, note)
+
+    def _finish(self, result):
+        self.result = result
+        self.state = 'DONE'
         self.motor = STOP
         return STOP
 
-    def recover(self, now, reason, reopen=False):
-        self.note = reason
-        self.retries += 1
-        self.target = self.tilt = None
-        self.peel_reopen = reopen
-        if reopen and self.retries >= 4:
-            return self.finish('RETRY_LIMIT_' + reason)
-        return self.enter('RESET_OPEN' if reopen else 'BACK', now)
+    def _drive_straight(self, dx, pwm, k=0.14):
+        trim = max(-4, min(4, round(dx * k)))
+        return ('drive', min(32, max(20, pwm + trim)), min(32, max(20, pwm - trim)))
 
-    def pulse(self, now, cmd, seconds, why):
-        self.note = why
-        self.pulses += 1
-        self.began, self.until = now, now + seconds
-        if cmd[1] != cmd[2]:
-            self.travel = 0.
-        self.motor = cmd
-        return cmd
-
-    def scan_step(self, now, yaw):
+    def _step_wedge(self, now, f, fresh):
         cfg = self.cfg
-        if (yaw - self.origin) * self.scan >= cfg['scan_deg']:
-            self.scan *= -1
-        return self.pulse(now, turn(self.scan * min(23, cfg['turn_pwm'])), .28, 'SCAN')
+        sp = self.split
 
-    def follow(self, now, f, fresh):
-        """Continuous visual-servo forward approach right into pocket without mid-way stutter."""
-        near = self.mode in ('NEAR', 'RELOOK')
-        b, dx = f.get('bottom'), f.get('dx')
-        tol = self.cfg['near_tol_px' if near else 'far_tol_px']
-        stop_y = 435 if near else self.cfg['switch_y']
-        if (b is None or dx is None or now - f['stamp'] > .16 or abs(dx) > tol
-                or (near and (f.get('pocket') == 'SINGLE' or f.get('foot_y', 0) >= 425))
-                or b >= stop_y or (not near and f.get('inspect'))):
-            self.note = 'RECHECK_RANGE'
-            return self.rest(now)
-        if not fresh:
-            return self.motor
-        self.target = (f['cx'], b)
-        if b >= self.progress_y + 4:
-            self.progress_y, self.progress_at = b, now
-        if now - self.progress_at > .65 or now >= self.until:
-            self.note = 'CHECK_PROGRESS'
-            return self.rest(now)
-        pwm = self.cfg['forward_pwm'] if b < 300 else min(22, self.cfg['forward_pwm'])
-        trim = 0 if abs(dx) < 18 else (2 if dx > 0 else -2)
-        self.motor = ('drive', min(32, max(20, pwm + trim)), min(32, max(20, pwm - trim)))
-        return self.motor
+        # Captured cleanly just by lowering the gate -> go straight to CHECK!
+        if f.get('reason') == 'WEDGE_CAPTURED':
+            sp.reset_phase()
+            return self._enter('CHECK', now, 'WEDGE_CAPTURED')
 
-    def align_turn(self, now, f, fresh):
-        """Smooth visual-servo turn with staged PWM and early brake to prevent coasting overshoot."""
-        dx = f.get('dx')
-        near = self.mode in ('NEAR', 'RELOOK')
-        tol = self.cfg['near_tol_px' if near else 'far_tol_px']
-        stop_tol = max(22, int(tol * 0.85))
-        if (dx is None or now - f['stamp'] > .16 or now >= self.until
-                or (near and f.get('pocket') == 'SINGLE')
-                or abs(dx) <= stop_tol or (dx * self.align_dir) > 0):
-            return self.rest(now)
-        if not fresh:
+        if f.get('veto') == 'OBSTACLE_danger':
+            sp.reset_phase()
+            return self._enter('V_OPEN', now, 'WEDGE_DANGER')
+
+        # Active wedge phase
+        if sp.phase == 'V_ALIGN':
+            dx = f.get('dx') if f.get('layout') == 'V' else None
+            if dx is None or now >= self.until or abs(dx) <= cfg['seam_px'] or (dx * sp.phase_dir) > 0:
+                if dx is not None and abs(dx) <= cfg['seam_px'] + 16:
+                    sp.phase = 'V_PUSH'
+                    sp.contact_at = None
+                    sp.max_bot = 0
+                    sp.wedge_pushes += 1
+                    sp.steps += 1
+                    return self._pulse(now, drive(max(28, cfg['split_pwm'])), 1.15, 'V_WEDGE_PUSH')
+                sp.reset_phase()
+                return self._rest(now)
+            if fresh:
+                self.motor = turn(sp.phase_dir * 21)
             return self.motor
-        self.target = (f['cx'], f['bottom'])
-        pwm = min(23, self.cfg['turn_pwm']) if abs(dx) >= 120 else 20
-        self.motor = turn(self.align_dir * pwm)
-        return self.motor
+
+        if sp.phase == 'V_PUSH':
+            bot = f.get('bottom') or 0
+            if bot > sp.max_bot:
+                sp.max_bot = bot
+            if sp.contact_at is None and (bot >= APEX_Y - 6 or (bot == 0 and sp.max_bot >= 210)):
+                sp.contact_at = now
+            done_push = sp.contact_at is not None and (now - sp.contact_at) >= max(cfg['wedge_s'], 0.35)
+            if done_push or f.get('layout') == 'APART' or now >= self.until:
+                sp.phase = 'V_BACK'
+                return self._pulse(now, drive(-26), cfg['wedge_back_s'], 'V_WEDGE_BACK')
+            if fresh:
+                dx = f.get('dx') if f.get('layout') == 'V' else None
+                self.motor = self._drive_straight(dx if (dx is not None and abs(dx) < 80) else 0.0, cfg['split_pwm'], k=0.06)
+            return self.motor
+
+        if sp.phase == 'V_BACK':
+            if now >= self.until:
+                sp.reset_phase()
+                if sp.wedge_pushes >= 3:
+                    sp.wedge_used = True
+                    self.wedge_cooldown_until = max(self.wedge_cooldown_until, now + 3.0)
+                    return self._enter('V_OPEN', now, 'V_OPEN_MAX')
+                # Stay in WEDGE (gate remains FLAT) to check if pile needs another push!
+                return self._rest(now)
+            return self.motor
+
+        # Idle in WEDGE: acquire seam once, else exit to V_OPEN (never kowtow!)
+        if not fresh or f['stamp'] < self.after:
+            return STOP
+        if f.get('layout') == 'APART':
+            sp.wedge_used = True
+            sp.steps += 1
+            return self._enter('V_OPEN', now, 'V_APART_OPEN')
+        dx = f.get('dx') if f.get('layout') == 'V' else None
+        if dx is None:
+            self.note = 'FIND_SEAM'
+            if sp.missing is None:
+                sp.missing = now
+            if now - sp.missing > 0.55:
+                sp.missing = None
+                sp.wedge_used = True
+                sp.steps += 1
+                return self._enter('V_OPEN', now, 'SEAM_TIMEOUT')
+            return STOP
+        sp.missing = None
+        if abs(dx) > cfg['seam_px']:
+            sp.phase = 'V_ALIGN'
+            sp.phase_dir = 1 if dx < 0 else -1
+            return self._pulse(now, turn(sp.phase_dir * 22), 1.0, 'V_ALIGN')
+        sp.phase = 'V_PUSH'
+        sp.contact_at = None
+        sp.max_bot = 0
+        sp.wedge_pushes += 1
+        sp.steps += 1
+        return self._pulse(now, drive(max(28, cfg['split_pwm'])), 1.15, 'V_WEDGE_PUSH')
+
+    def _step_fork(self, now, yaw, f):
+        cfg = self.cfg
+        sp = self.split
+        if sp.phase == 'FORK_ADV':
+            bot = f.get('bottom') or 0
+            if f.get('pocket') == 'MULTIPLE':
+                return self._back(now, 0.52, 'FORK_UNJAM_BACK', 'TAKE')
+            if f.get('pocket') in ('SINGLE', 'ENTERING'):
+                sp.reset_phase()
+                return self._rest(now)
+            if now >= self.until or bot >= FORK_Y:
+                if bot < 245:
+                    # Still too far from forks after short advance -> abort instead of swinging in thin air!
+                    sp.reset_phase()
+                    return self._rest(now)
+                sign = -1 if sp.side == 'left' else 1
+                sp.phase = 'FORK_SWEEP'
+                sp.start_yaw = yaw
+                self.sweep_started = now
+                self.bar_clear_only = False
+                sp.steps += 1
+                return self._pulse(now, turn(sign * max(27, cfg['turn_pwm'])), min(cfg['fork_s'], 0.40), 'FORK_' + sp.side.upper())
+            return self.motor
+        if sp.phase == 'FORK_SWEEP':
+            swept_s = now - self.sweep_started
+            if not self.bar_clear_only and swept_s >= 0.28 and f.get('pocket') == 'SINGLE':
+                sp.reset_phase()
+                return self._rest(now)
+            if now >= self.until or abs(yaw - sp.start_yaw) >= cfg['fork_deg']:
+                if self.bar_clear_only:
+                    self.bar_clear_only = False
+                    sp.reset_phase()
+                    return self._rest(now)
+                sp.phase = 'FORK_BACK'
+                return self._pulse(now, drive(-25), 0.46, 'FORK_BACK')
+            return self.motor
+        if sp.phase == 'FORK_BACK':
+            if f.get('pocket') == 'SINGLE' or now >= self.until:
+                sp.reset_phase()
+                return self._rest(now)
+            return self.motor
+        return None
 
     def step(self, now, yaw, f, imu, done):
+        cfg = self.cfg
         if self.result:
             return STOP
-        cfg = self.cfg
-        age = now - self.since
-        if now >= self.deadline:
-            return self.finish('TIME_LIMIT')
-        stamp = f['stamp']
-        fresh = stamp > self.last
-        self.last = max(self.last, stamp)
+        if now >= self.deadline and self.state not in ('CLOSE', 'CHECK'):
+            return self._finish('TIME_LIMIT')
 
+        # 1. Startup countdown
         if self.state == 'COUNTDOWN':
-            return self.enter('POSE_FAR', now, done) if age >= 2 else STOP
+            if now >= self.until:
+                return self._enter('POSE_FAR', now, 'START')
+            return STOP
 
-        # Hard safety 1: IMU tilt jam detection during gate closure.
-        if self.state in ('ARM', 'CLOSE', 'CHECK') and self.tilt is not None:
+        # 2. IMU jam guard during ARM, CLOSE & CHECK (ignore 1-tick drop shock during CLOSE!)
+        if self.tilt is not None:
             err = self.tilt.read(now, imu, arm=self.state == 'ARM')
-            if err or self.tilt.degrees >= GATE['jam_tilt_deg']:
-                return self.recover(now, err or 'GATE_JAMMED', self.state != 'ARM')
+            jammed = False
+            if self.state == 'CHECK':
+                jammed = self.tilt.degrees >= GATE['jam_tilt_deg']
+            elif self.state == 'CLOSE':
+                if self.tilt.degrees >= 3.5:
+                    jammed = True
+                elif self.tilt.degrees >= GATE['jam_tilt_deg']:
+                    self.jam_hits += 1
+                    jammed = self.jam_hits >= 4
+                else:
+                    self.jam_hits = 0
+            if err or jammed:
+                self.tilt = None
+                self.closing = False
+                self.retries += 1
+                return self._enter('RESET_OPEN', now, 'JAM_' + (err or 'TILT'))
 
+        # 3. Servo / Pose transitions (done is Driver.servo_done(role, angle) callable!)
         if self.state in self.poses:
-            (r0, a0), (r1, a1), nxt = self.poses[self.state]
-            if done(r0, a0) and done(r1, a1):
-                return self.enter(nxt, now, done)
-            return ('servos', a0, a1)
-
+            (r1, a1), (r2, a2), nxt = self.poses[self.state]
+            if done(r1, a1) and done(r2, a2):
+                return self._enter(nxt, now)
+            return self._pose_cmd(self.state)
         if self.state in self.servos:
             role, angle, nxt = self.servos[self.state]
             if done(role, angle):
-                return self.enter(nxt, now, done)
-            if self.state == 'CLOSE' and not self.closing:
-                if not 0 <= now - stamp <= MAX_AGE or f.get('veto') or not f.get('ready'):
-                    self.tilt = None
-                    return self.enter('TAKE', now, done)
-                self.closing = True
-            return ('servo', role, angle)
+                if self.state == 'RESET_OPEN':
+                    return self._back(now, 0.52, 'JAM_BACK', 'TAKE')
+                if self.state == 'CLOSE':
+                    self.closing = False
+                return self._enter(nxt, now)
+            return self._pose_cmd(self.state)
 
-        # Open-loop timed reverse strokes do not wait for camera mode switch.
-        if self.state == 'ESCAPE_BACK':
+        # 4. Timed retreat / avoid maneuvers
+        if self.state in ('BACK', 'AVOID'):
             if now >= self.until:
-                self.rest(now)
-                self.retries += 1
-                nxt = 'POSE_FAR' if self.retries >= 2 else 'TAKE'
-                return self.enter(nxt, now, done)
+                nxt = self.back_next
+                if nxt == 'POSE_FAR':
+                    return self._enter('POSE_FAR', now, 'RESCAN')
+                return self._enter(nxt, now, 'REACQUIRE')
             return self.motor
 
-        if self.state == 'BACK':
-            if now >= self.until:
-                return self.enter('TAKE', now, done)
-            return self.motor
-
-        if not 0 <= now - stamp <= MAX_AGE or f['mode'] != self.mode:
+        # 5. Camera freshness & mode match check
+        stamp = f.get('stamp', -1.0)
+        fresh = stamp > self.last
+        if fresh:
+            self.last = stamp
+        if not (0 <= now - stamp <= MAX_AGE) or f.get('mode') != self.mode:
             self.note = 'WAIT_CAMERA'
-            self.split.reset_phase()
-            return self.rest(now)
+            return self._rest(now)
 
+        age = now - self.entered
+
+        # 6. CHECK (gate FLAT=120°, verify clean single green inside Zone A)
         if self.state == 'CHECK':
             self.note = 'CHECK_LOAD'
             if fresh and stamp >= self.after:
-                dx, dy = GATE['max_slip_xy']
-                strict_ok = (f.get('inside') and self.target is not None
-                             and f.get('cx') is not None and f.get('bottom') is not None
-                             and abs(f['cx'] - self.target[0]) <= dx
-                             and self.target[1] - f['bottom'] <= dy)
-                # Lowered black V-bar can trigger dark_object/NO_BOX inside pocket_roi;
-                # accept clean single-green area with zero foreign pixels when pose is down.
-                gpx = f.get('green_px') or 0
-                clean_down = (f.get('pose') == 'down' and f.get('foreign_px', 1) == 0
-                              and 18000 <= gpx <= 39000
-                              and f.get('error') not in ('EMPTY', 'FOREIGN', 'AREA_HIGH', 'TWO_GREENS'))
-                self.good = self.good + 1 if (strict_ok or clean_down) else 0
+                self.good = self.good + 1 if f.get('inside') else 0
                 if self.good >= 3 and age >= GATE['close_watch_s']:
-                    return self.finish('CLOSED_SINGLE')
-            if age > 1.5:
-                if f.get('error') in ('EMPTY', 'FOREIGN', 'AREA_HIGH', 'TWO_GREENS'):
-                    return self.recover(now, 'RETRY_' + f['error'], True)
-                return self.finish('CLOSED_UNVERIFIED')
+                    self.tilt = None
+                    return self._finish('CLOSED_SINGLE')
+            if age > 1.3:
+                self.tilt = None
+                if f.get('error') in ('EMPTY', 'FOREIGN', 'AREA_HIGH'):
+                    self.retries += 1
+                    return self._enter('RESET_OPEN', now, 'RETRY_' + f['error'])
+                return self._finish('CLOSED_UNVERIFIED')
             return STOP
 
-        # Calibrated V-tip (WEDGE) and Fork-arm (TAKE) strokes take priority over generic vetoes.
-        if self.state in ('WEDGE', 'TAKE'):
-            cmd = self.split.observe(self, f, now, yaw, fresh)
+        # 7. ARM (brief IMU baseline before closing gate)
+        if self.state == 'ARM':
+            gpx = f.get('green_px') or 0
+            still_held = (f.get('pocket') == 'SINGLE'
+                          or (f.get('pocket') != 'MULTIPLE' and gpx >= 8500 and (f.get('foreign_px') or 0) < 140))
+            if not still_held or f.get('veto') == 'OBSTACLE_danger' or age > 2.0:
+                self.tilt = None
+                return self._enter('TAKE', now, 'REARM')
+            if fresh and self.tilt.ready():
+                self.closing = True
+                return self._enter('CLOSE', now, 'CLOSE_SINGLE')
+            return STOP
+
+        # 8. WEDGE (one-shot V-tip separation)
+        if self.state == 'WEDGE':
+            return self._step_wedge(now, f, fresh)
+
+        # 9. Active Fork stroke in TAKE
+        if self.state == 'TAKE' and self.split.phase is not None:
+            if f.get('veto') == 'OBSTACLE_danger':
+                self.split.reset_phase()
+                return self._rest(now)
+            cmd = self._step_fork(now, yaw, f)
             if cmd is not None:
                 return cmd
 
-        near = self.mode in ('NEAR', 'RELOOK')
-        x, b = f.get('cx'), f.get('bottom')
-        single = near and f.get('pocket') == 'SINGLE' and not f.get('veto')
+        # 10. Corridor Danger Guard (works in BOTH FIND and TAKE; NEVER freezes forever!)
+        if f.get('veto') == 'OBSTACLE_danger':
+            self.tracking = self.aligning = False
+            self.note = 'OBSTACLE_danger'
+            if self.danger_since is None:
+                self.danger_since = now
+            if now - self.danger_since > 0.45:
+                self.danger_since = None
+                d_side = f.get('fork') or 'right'
+                if self.state == 'TAKE':
+                    return self._back(now, 0.48, 'AVOID_DANGER_BACK', 'POSE_FAR')
+                # In FIND: turn away from the corridor danger side
+                sign = 1 if d_side == 'right' else -1
+                self.back_next = 'FIND'
+                self.state = 'AVOID'
+                self.entered = now
+                return self._pulse(now, turn(sign * 24), 0.48, 'AVOID_DANGER_TURN')
+            return STOP
+        self.danger_since = None
 
-        if self.state == 'ARM':
-            if not single or not f.get('ready') or age > 1.5:
-                self.note = 'REACQUIRE'
-                self.tilt = None
-                return self.enter('TAKE', now, done)
-            if fresh and self.tilt.ready():
-                self.target = (x, b)
-                self.note = 'SINGLE_STABLE'
-                self.closing = True
-                self.enter('CLOSE', now, done)
-                return ('servo', 'gate', FLAT)
+        # 11. TAKE (Zone A + Zone B rules, gate OPEN=210°)
+        if self.state == 'TAKE':
+            pocket = f.get('pocket')
+
+            # HARD RULE 1: Zone A overflow / foreign block -> NEVER push forward, IMMEDIATELY back up!
+            if pocket == 'MULTIPLE':
+                self.retries += 1
+                self.unjam_streak += 1
+                nxt = 'POSE_FAR' if self.unjam_streak >= 2 else 'TAKE'
+                return self._back(now, 0.52, 'ZONE_A_UNJAM', nxt)
+            self.unjam_streak = 0
+            self.find_back_used = False
+
+            # HARD RULE 2: Clean single green foot-point inside Zone A -> ARM & CLOSE!
+            if pocket == 'SINGLE':
+                self.motor = STOP
+                self.tracking = self.aligning = False
+                if f.get('ready'):
+                    self.tilt = Tilt(now)
+                    return self._enter('ARM', now, 'SINGLE_READY')
+                self.note = 'HOLD_SINGLE'
+                return STOP
+
+            # HARD RULE 3: Clean green already entering Zone A -> drive straight in!
+            if pocket == 'ENTERING':
+                self.lost_since = None
+                dx = f.get('dx') or 0.0
+                if not self.tracking:
+                    self.tracking = True
+                    return self._pulse(now, self._drive_straight(dx, cfg['forward_pwm']), 2.5, 'SCOOP_ENTER')
+                if now >= self.until:
+                    self.tracking = False
+                    return self._rest(now)
+                if fresh:
+                    self.motor = self._drive_straight(dx, cfg['forward_pwm'])
+                return self.motor
+
+            # Zone A is EMPTY -> check Zone B/C target
+            x, b = f.get('cx'), f.get('bottom')
+            if x is None or b is None:
+                if self.lost_since is None:
+                    self.lost_since = now
+                if now - self.lost_since > 0.70:
+                    return self._enter('POSE_FAR', now, 'NEAR_LOST_FAR')
+                self.note = 'NEAR_WAIT'
+                return self._rest(now)
+            self.lost_since = None
+
+            # Active tracking/aligning in TAKE
+            dx = f.get('dx') or 0.0
+            layout = f.get('layout')
+
+            # Crowded cluster in Zone B (or STAGGER_FORK / BAR_CLEAR right at mouth) -> split cleanly!
+            is_bar = f.get('reason') == 'BAR_CLEAR'
+            is_stagger = f.get('reason') == 'STAGGER_FORK'
+            tol_ok = is_bar or abs(dx) <= (95 if is_stagger else cfg['near_tol_px'])
+            min_b = 190 if layout == 'V' else 265
+            if (layout in ('V', 'FORK') and not self.tracking and not self.aligning
+                    and tol_ok and b >= min_b):
+                if self.split.steps >= cfg['split_steps']:
+                    return self._back(now, 0.50, 'SPLIT_LIMIT_BACK', 'POSE_FAR')
+                can_wedge = (not self.split.wedge_used) or (now >= self.wedge_cooldown_until)
+                if layout == 'V' and can_wedge and b < 340:
+                    return self._enter('POSE_WEDGE', now, 'SWITCH_WEDGE')
+                # Single-arm FORK sweep with gate staying OPEN
+                self.split.side = f.get('fork') or ('left' if x < 300 else 'right')
+                if not is_stagger and not is_bar and b < FORK_Y - 10:
+                    self.split.phase = 'FORK_ADV'
+                    return self._pulse(now, drive(cfg['split_pwm']), 0.32, 'FORK_ADVANCE')
+                sign = -1 if self.split.side == 'left' else 1
+                self.split.phase = 'FORK_SWEEP'
+                self.split.start_yaw = yaw
+                self.sweep_started = now
+                self.bar_clear_only = is_bar
+                self.split.steps += 1
+                pwm = max(28, cfg['turn_pwm']) if (is_stagger or is_bar) else max(27, cfg['turn_pwm'])
+                dur = 0.28 if is_bar else (0.38 if is_stagger else min(cfg['fork_s'], 0.40))
+                tag = 'BAR_CLEAR_' if is_bar else ('STAGGER_' if is_stagger else 'FORK_')
+                return self._pulse(now, turn(sign * pwm), dur, tag + self.split.side.upper())
+
+            if self.aligning:
+                if now >= self.until or abs(dx) <= cfg['near_tol_px'] * 0.6 or (dx * self.align_dir) > 0:
+                    return self._rest(now)
+                if fresh:
+                    self.motor = turn(self.align_dir * (22 if abs(dx) > 90 else 20))
+                return self.motor
+
+            if self.tracking:
+                if now >= self.until or abs(dx) > 120 or (layout == 'V' and b >= 190) or (layout == 'FORK' and b >= 265):
+                    return self._rest(now)
+                if fresh:
+                    self.motor = self._drive_straight(dx, cfg['forward_pwm'])
+                return self.motor
+
+            if not fresh or stamp < self.after:
+                return STOP
+
+            if abs(dx) > cfg['near_tol_px']:
+                self.align_dir = -1 if dx > 0 else 1
+                self.aligning = True
+                return self._pulse(now, turn(self.align_dir * 22), 1.2, 'NEAR_ALIGN')
+
+            self.tracking = True
+            return self._pulse(now, self._drive_straight(dx, cfg['forward_pwm']), 2.5, 'FOLLOW_GREEN')
+
+        # 12. FIND (H2=50°, locate green & approach to switch_y)
+        x, b = f.get('cx'), f.get('bottom')
+        if x is None or b is None:
+            if self.motor != STOP:
+                if now >= self.until:
+                    return self._rest(now)
+                return self.motor
+            if not fresh or stamp < self.after:
+                return STOP
+            self.good += 1
+            if self.good >= 3:
+                self.good = 0
+                dyaw = yaw - self.origin
+                if abs(dyaw) > 15.0:
+                    self.scan = -1 if dyaw > 0 else 1
+                return self._pulse(now, turn(self.scan * max(26, cfg['turn_pwm'])), 0.38, 'SCAN')
             return STOP
 
-        # Hard safety 2: danger block or real target loss.
-        problem = f.get('veto')
-        if not problem and x is None and (near or self.target):
-            problem = 'LOST_TARGET'
-        if problem:
-            self.note = problem
-            if problem == 'OBSTACLE_danger':
-                if near and now - self.lost > 1.5:
-                    self.lost = None
-                    self.retries = max(self.retries, 2)
-                    return self.enter('ESCAPE_BACK', now, done)
-                return self.rest(now)
-            if self.lost is None:
-                self.lost = now
-            if self.aligning and problem in ('NO_ISOLATED_GREEN', 'LOST_TARGET') and now - self.lost < .22:
-                return self.motor
-            if (problem == 'NO_ISOLATED_GREEN' and not near
-                    and self.layout in ('V', 'FORK') and self.target is not None
-                    and self.motor == STOP and now - self.lost < .45):
-                self.note = 'DEBOUNCE_' + self.layout
-                return STOP
-            if now - self.lost < .25:
-                return self.rest(now)
-            self.target = None
-            if near:
-                gmode = (f.get('guidance') or {}).get('mode')
-                if (now - self.lost > .55 and (gmode == 'HOLD' or f.get('pocket') == 'MULTIPLE')) or (
-                        now - self.lost > .90 and gmode not in ('V', 'FORK')):
-                    if f.get('pocket') == 'EMPTY' and not f.get('locked'):
-                        self.note = 'ESCAPE_FIND'
-                        return self.enter('POSE_FAR', now, done)
-                    self.note = 'ESCAPE_BACK'
-                    return self.enter('ESCAPE_BACK', now, done)
-                if self.travel >= .06 and now - self.lost > .50:
-                    return self.recover(now, problem)
-                return self.rest(now)
-            self.layout = None
-            x = None
-        else:
-            self.lost = None
+        self.good = 0
+        dx = f.get('dx') or 0.0
+
+        # Anti-jam: block stuck right under front bumper in FIND -> back out once, then let H2=0° inspect!
+        if b < 380:
+            self.find_back_used = False
+        if b >= 435:
+            if not self.find_back_used:
+                self.find_back_used = True
+                return self._back(now, 0.42, 'FIND_UNJAM_BACK', 'FIND')
+            return self._enter('POSE_NEAR', now, 'CLOSE_SWITCH_NEAR')
 
         if self.aligning:
-            return self.align_turn(now, f, fresh)
+            if now >= self.until or abs(dx) <= cfg['far_tol_px'] * 0.65 or (dx * self.align_dir) > 0:
+                return self._rest(now)
+            if fresh:
+                self.motor = turn(self.align_dir * (23 if abs(dx) > 110 else 20))
+            return self.motor
+
         if self.tracking:
-            return self.follow(now, f, fresh)
+            if now >= self.until or b >= cfg['switch_y'] or abs(dx) > 110:
+                return self._rest(now)
+            if fresh:
+                self.motor = self._drive_straight(dx, cfg['forward_pwm'])
+            return self.motor
 
         if self.motor != STOP:
-            if now >= self.until or (x is not None and self.target is None) or single:
-                return self.rest(now)
-            return self.motor
+            return self._rest(now)
 
         if not fresh or stamp < self.after:
             return STOP
 
-        if x is None:
-            self.good += 1
-            if self.good >= 3:
-                return self.scan_step(now, yaw)
-            return STOP
-
-        # Immediate ARM once GatePreview confirms ready (no redundant double-debounce).
-        if single:
-            self.target = (x, b)
-            if f.get('ready'):
-                self.tilt = Tilt(now)
-                return self.enter('ARM', now, done)
-            self.note = 'WAIT_STABLE'
-            return STOP
-
-        if (not self.target or abs(x - self.target[0]) > 45 or abs(b - self.target[1]) > 40
-                or self.layout != f.get('layout')):
-            self.good = 0
-        self.layout = f.get('layout')
-        self.target = (x, b)
-        self.good += 1
-
-        if self.good < 2:
-            return STOP
-
-        dx = f['dx']
-        if near and (b >= GATE['y_safe_close'] or (b >= 340 and abs(dx) > cfg['near_tol_px'])):
-            return self.recover(now, 'REALIGN')
-
-        if not near and b >= 420:
-            self.retries = 0
-            self.note = 'UNJAM_BACK'
-            return self.enter('ESCAPE_BACK', now, done)
-
-        if abs(dx) > cfg['near_tol_px' if near else 'far_tol_px']:
-            self.probe = None
+        if abs(dx) > cfg['far_tol_px']:
             self.align_dir = -1 if dx > 0 else 1
             self.aligning = True
-            return self.pulse(now, turn(self.align_dir * cfg['turn_pwm']), 1.5, 'ALIGN')
+            return self._pulse(now, turn(self.align_dir * 23), 1.4, 'FAR_ALIGN')
 
-        # If blocks are jammed right under the bumper in FIND (b >= 420), back out first!
-        if not near and b >= 420:
-            self.retries = 0
-            self.note = 'UNJAM_BACK'
-            return self.enter('ESCAPE_BACK', now, done)
+        if b >= cfg['switch_y']:
+            use_wedge = f.get('layout') == 'V' and ((not self.split.wedge_used) or now >= self.wedge_cooldown_until) and b < 340
+            return self._enter('POSE_WEDGE' if use_wedge else 'POSE_NEAR', now,
+                               'SWITCH_WEDGE' if use_wedge else 'SWITCH_NEAR')
 
-        # Switch to calibrated H2=0 tool mode with simultaneous dual-servo movement!
-        # NEVER lower the V-gate (POSE_WEDGE) when blocks are already under the gate (b >= 360)!
-        if not near and (b >= cfg['switch_y'] or f.get('inspect')):
-            use_wedge = self.layout == 'V' and not self.split.wedge_used and b < 360
-            self.note = 'SWITCH_WEDGE' if use_wedge else 'SWITCH_NEAR'
-            return self.enter('POSE_WEDGE' if use_wedge else 'POSE_NEAR', now, done)
-
-        if self.probe is not None:
-            self.stalls = self.stalls + 1 if b < self.probe + 3 else 0
-            if self.stalls >= 4:
-                if near:
-                    return self.enter('ESCAPE_BACK', now, done)
-                self.target = self.probe = None
-                self.stalls = 0
-                return self.scan_step(now, yaw)
-        self.probe = b
-
-        # Smooth continuous visual-servo approach in both FAR and NEAR!
-        if (not near and b < cfg['switch_y']) or (
-                near and b < 435 and f.get('foot_y', 0) < 425
-                and f.get('pose') == 'open' and not f.get('locked')):
-            self.progress_y, self.progress_at = b, now
-            self.pulse(now, drive(cfg['forward_pwm']), 3.0, 'FOLLOW_GREEN' if near else 'APPROACH')
-            self.tracking = True
-            return self.follow(now, f, True)
-
-        seconds = cfg['near_s' if near else 'far_s']
-        return self.pulse(now, drive(cfg['forward_pwm']), seconds, 'ADVANCE')
+        self.tracking = True
+        return self._pulse(now, self._drive_straight(dx, cfg['forward_pwm']), 2.8, 'APPROACH')
