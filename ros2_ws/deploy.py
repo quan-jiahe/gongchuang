@@ -1,8 +1,9 @@
 """Send workspace sources. Only --gate-test runs the separate camera preview."""
 import argparse,hashlib,io,shlex,subprocess,zipfile
 from pathlib import Path
+from pi_ssh import BENCH as bench, SSH as ssh, choose
+
 root=Path(__file__).resolve().parent
-bench=root.parent/'装车准备_离线联调/18_树莓派台架上位机'
 files=[root/'b3',root/'vision.py',root/'green_demo.py',root/'race_kit.py',root/'calibrate_floor.py',root/'README.md',root/'装车调试与行车记录.md']
 files.extend(root/name for name in ('green_samples.py','green50.py','green50.csv','green50_2d.py'))
 files.extend(root/name for name in ('green50_rows.csv','green50_repeat.csv','green50_2d.json'))
@@ -72,28 +73,6 @@ if args.gate_test:
         preview(None,None,None,check=True)
 if args.check:raise SystemExit(0)
 
-pin='192.168.77.2'
-ssh=['ssh.exe','-T','-o','StrictHostKeyChecking=yes','-o','HostKeyAlias='+pin,
-     '-o','UserKnownHostsFile=./pi_verified_host.txt','-o','GlobalKnownHostsFile=none',
-     '-o','HostKeyAlgorithms=ssh-ed25519','-o','UpdateHostKeys=no']
-
-def choose():
-    # Check the pinned key before prompting. A listening port alone is insufficient.
-    for host in ([args.host] if args.host else ['192.168.1.11',pin,'192.168.1.7','pi.local']):
-        print('检查 SSH',host,flush=True)
-        try:
-            probe=subprocess.run(ssh+['-v','-o','BatchMode=yes','-o','PreferredAuthentications=none',
-                                 '-o','ConnectTimeout=3','pi@'+host,'true'],cwd=bench,
-                                 stdin=subprocess.DEVNULL,capture_output=True,timeout=7)
-        except subprocess.TimeoutExpired:
-            continue
-        if b'is known and matches the ED25519 host key' in probe.stderr:
-            print('B3_SSH_OK',host,flush=True)
-            return host
-        if b'Host key verification failed' in probe.stderr:
-            print('主机密钥不匹配，已跳过',host)
-    raise SystemExit('未找到密钥匹配的树莓派，请核对网络、Pi 地址和 SSH 服务。')
-
 def recover(host):
     from datetime import datetime
     from gate_samples import verify
@@ -125,7 +104,7 @@ def recover(host):
         raise SystemExit(f'已保留文件，采集完整性未确认 {exc}')
 
 try:
-    host=choose()
+    host=choose(args.host)
     if args.gate_test and not args.probe:
         preview(ssh,bench,host)
     elif args.recover_gate and not args.probe:

@@ -1,4 +1,4 @@
-"""Pi-only single pickup. SW4 confirm, release, SW4 start. SW1 stops."""
+"""Pi-only single pickup. Start automatically after warmup. SW1 stops."""
 import csv
 import json
 import os
@@ -12,14 +12,16 @@ import zipfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parent/'src/b3_robot'))
 from b3_robot.pick_trial import Trial, DEFAULTS, MAX_AGE, validate
-from b3_robot.race import STOP, mask_from
-from b3_robot.race_button import RaceButton
+from b3_robot.race import STOP
 from b3_robot.race_driver import Driver
 from b3_robot.recording import RunLog, RecordedBoard, atomic, enough
 
 FIELDS = ('decision remaining_s inspect retries steps mode layout split_steps fork aim_x aim_y seam_dx gap_px tool_block '
           'rank confidence dx cx bottom foot_y green_px duplicate_green foreign_px pocket reason '
-          'ready veto tilt_deg mat_forward_cm right_cm map_status result').split()
+          'ready veto tilt_deg mat_forward_cm right_cm map_status result direct_x direct_y pile_px seam_rows '
+          'pile_source pile_ratio depth_source cv_green align_p align_i align_d align_pwm brake_px '
+          'gate_watch gate_shock gate_braking gyro_tilt_deg gate_artifacts verified_black green_overflow '
+          'wing_left wing_right wing_danger peel_side black_contact').split()
 
 
 def export(path, desktop):
@@ -51,13 +53,13 @@ def export(path, desktop):
 def control(d, board, log, proc, link, cfg):
     trial = last = None
     warned = False
-    btn = RaceButton()
     frame = {}
-    print('保持静止校零约 5 秒。前门和车身周围留空。SW1 停止，Ctrl+C 退出。')
+    print('初始化完成后立即自动发车。保持静止校零约 5 秒，前门和车身周围留空。SW1 停止，Ctrl+C 退出。', flush=True)
     while True:
         start = time.monotonic()
-        pressed,yaw,_ = d.sample()
-        mask = int(pressed) if trial else mask_from(board)
+        pressed,yaw,yaw_rate = d.sample()
+        if pressed:
+            return 'SW1_STOP'
         if proc.poll() is not None:
             return 'CAMERA_EXIT'
         while True:
@@ -77,24 +79,22 @@ def control(d, board, log, proc, link, cfg):
         healthy = (cam.get('saved',0)>0 and 0<=now-cam['stamp']<2
                    and frame.get('record_run')==log.path.name and 0<=now-frame['stamp']<=MAX_AGE)
         if not trial:
-            ready = d.ready and healthy
-            event = btn.update(now,mask if ready else None)
-            if event=='start':
+            if now-log.start>120:
+                return 'START_TIMEOUT'
+            if d.ready and healthy:
                 d.arm()
                 trial = Trial(now,yaw,cfg)
-            elif now-log.start>120:
-                return 'START_TIMEOUT'
         elif now-frame['stamp']>2:
             return 'CAMERA_TIMEOUT'
         cmd = STOP
         if trial:
-            imu = dict(gyro_stamp=d._last,gyro_xyz=board.gyro_xyz,
+            imu = dict(gyro_stamp=d._last,gyro_xyz=board.gyro_xyz,yaw_rate=yaw_rate,
                        accel_stamp=board.accel_at,accel_xyz=board.accel_xyz)
             cmd = trial.step(now,yaw,frame,imu,d.servo_done)
             d.apply(cmd)
             state,mode = trial.state,trial.mode
         else:
-            state = 'SW4 START' if btn.confirm else 'SW4 CONFIRM' if ready else 'WARMUP'
+            state = 'WARMUP'
             mode = 'WAIT'
         if last!=state:
             print('PICK',state,flush=True)
@@ -114,9 +114,13 @@ def control(d, board, log, proc, link, cfg):
             report.update(result=trial.result,steps=trial.pulses,retries=trial.retries,
                           decision=trial.note,split_steps=trial.split.steps,
                           remaining_s=round(max(0,trial.deadline-now),2))
-            if trial.tilt:
-                report['tilt_deg'] = trial.tilt.degrees
-        board.tick(now,start,d,cmd,state,'',frame,mask,report)
+            report.update(trial.gate_report)
+            report['peel_side'] = trial.peel_side
+            if trial.brake_px:
+                report['brake_px'] = round(trial.brake_px, 1)
+            if cmd[0] == 'drive' and (trial.aligning or trial.split.phase == 'V_ALIGN'):
+                report.update(trial.align_pid.report)
+        board.tick(now,start,d,cmd,state,'',frame,int(pressed),report)
         if trial and trial.result:
             return trial.result
         board.extra(d,start)

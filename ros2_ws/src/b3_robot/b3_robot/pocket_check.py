@@ -139,8 +139,10 @@ def measure(image, boxes, g):
 
 class Tilt:
     """Bias and gravity baseline from distinct stationary samples, then XY integration."""
-    def __init__(self, start):
+    def __init__(self, start, rolling=False):
         self.start=start
+        self.rolling=rolling
+        self.gyro_times=[]
         self.last={}
         self.samples={'gyro':[], 'accel':[]}
         self.xy=[0.,0.]
@@ -178,6 +180,16 @@ class Tilt:
             self.last[key]=stamp
             if arm:
                 self.samples[key].append(vec)
+                if self.rolling:
+                    # Keep the most recent stationary window. Braking vibration must
+                    # age out without discarding newer, already settled readings.
+                    if key=='gyro':
+                        self.gyro_times.append(stamp)
+                        while len(self.gyro_times)>5 and stamp-self.gyro_times[1]>=.10:
+                            self.gyro_times.pop(0)
+                            self.samples[key].pop(0)
+                    else:
+                        del self.samples[key][:-5]
             elif key=='gyro':
                 for i in (0,1):
                     self.xy[i]+=(vec[i]-self.bias[i])*(stamp-prev)
@@ -189,7 +201,7 @@ class Tilt:
 
     def ready(self):
         gyro,accel=self.samples['gyro'],self.samples['accel']
-        if (len(gyro)<5 or self.last['gyro']-self.start<.10
+        if (len(gyro)<5 or self.last['gyro']-(self.gyro_times[0] if self.rolling else self.start)<.10
                 or (accel and len(accel)<5)):
             return False
         def mean(rows):

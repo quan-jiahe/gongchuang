@@ -4,9 +4,9 @@ import datetime
 import shlex
 import subprocess
 import zipfile
+from pi_ssh import BENCH, SSH, choose
 
 ROOT=Path(__file__).resolve().parent
-BENCH=ROOT.parent/'装车准备_离线联调/18_树莓派台架上位机'
 REMOTE="""
 import sys,zipfile
 from pathlib import Path
@@ -38,10 +38,8 @@ if __name__=='__main__':
     tmp=dest.with_suffix('.zip.part')
     print('B3 只读下载最近的自主框取记录。请在本窗口输入 Pi 密码，输入时不回显。')
     print(dest)
-    args=['ssh.exe','-T','-o','StrictHostKeyChecking=yes','-o','HostKeyAlias=192.168.77.2',
-          '-o','UserKnownHostsFile=./pi_verified_host.txt','-o','GlobalKnownHostsFile=none',
-          '-o','HostKeyAlgorithms=ssh-ed25519','-o','UpdateHostKeys=no','-o','ConnectTimeout=6',
-          'pi@192.168.1.11','python3 -B -c '+shlex.quote(REMOTE)]
+    host=choose()
+    args=SSH+['-o','ConnectTimeout=6','pi@'+host,'python3 -B -c '+shlex.quote(REMOTE)]
     with tmp.open('xb') as out:
         result=subprocess.run(args,cwd=BENCH,stdout=out)
     if result.returncode:
